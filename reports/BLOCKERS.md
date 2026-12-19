@@ -21,11 +21,21 @@ connections.csv 记录本机 WSL 独立 namespace。ci_connections.csv 记录 [7
 
 ## 构建与依赖
 
-[首次 CI](https://github.com/chenyifan030206-png/clearlink/actions/runs/50429186787) Linux 失败，原探针无候选诊断，上游注册未构建的测试。后续仅运行已构建的 ClearLink 目标，并将消息送达与候选类型分列。[应用构建](https://github.com/chenyifan030206-png/clearlink/actions/runs/50429990556) 暴露 MSBuild 大小写冲突，已分离内部目标名。[下一次构建](https://github.com/chenyifan030206-png/clearlink/actions/runs/50430259496) 受 Maven 429 影响。74166a7 的三项作业通过，分别上传 MSVC EXE 和调试 APK。云端包与本地包分开核对，详见 build_manifest.json。本地应用编译于 5428d3c。WSL 初始完整递归拉取在 json 历史下载阶段停掉，改用相同主提交及实际编译所需四个固定子模块，云端使用递归拉取。
+[首次 CI](https://github.com/chenyifan030206-png/clearlink/actions/runs/50429186787) Linux 失败，原探针无候选诊断，上游注册未构建的测试。后续仅运行已构建的 ClearLink 目标，并将消息送达与候选类型分列。[应用构建](https://github.com/chenyifan030206-png/clearlink/actions/runs/50429990556) 暴露 MSBuild 大小写冲突，已分离内部目标名。[下一次构建](https://github.com/chenyifan030206-png/clearlink/actions/runs/50430259496) 受 Maven 429 影响。74166a7 的三项作业通过，分别上传 MSVC EXE 和调试 APK。云端包与本地包分开核对，详见 build_manifest.json。本地 APK 编译于 5428d3c，EXE 更新于 22b288b。WSL 初始完整递归拉取在 json 历史下载阶段停掉，改用相同主提交及实际编译所需四个固定子模块，云端使用递归拉取。
 
 OSV 对 6 个上游提交及 90 个 Gradle 坐标的查询未返回匹配。查询可能缺少生态或提交覆盖，不能证明无漏洞。android.cdx.json 为 debugRuntimeClasspath 组件表，含元数据。android_runtime.csv 记录缓存制品摘要和 POM 声明，listenablefuture 1.0 待人工核实。未完成最终二进制映射、Windows 静态运行库通知、专利及分发审查。参考实现仅沿用 R0 记录，未导入 GPL/AGPL 项目源码。FFmpeg/x264 仅用于生成样片和实验，并未打包为应用库。
 ## 签名绑定追加实验
 
 [a84928d CI](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431058934) 的 Windows、Android、Ubuntu 作业全部成功。签名版同进程探针在调用 setRemoteDescription 之前验证两端临时 Ed25519 签名，强制篡改 SDP、错误密钥、错误角色、不同挑战、过期、重复提交全部拒绝，任一不符合即失败。签名输入与局限见 docs/threat-model/LAB.md。ci_binding.csv 为该版独立实验。IPv4、IPv6、双栈各 30 次送达，共 9 次 host/host、81 次 host/prflx。全丢包 30 次等待失败，返回 2。只传送探针消息，不含屏幕数据。没有将 TLS 合成视频计入 WebRTC 媒体。
 
-云端构建物分别为 [MSVC x64](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431058934/artifacts/17286376146) 和 [Android arm64](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431058934/artifacts/17286341632)。Actions 产物受保留期与登录要求限制。
+修复播放前的历史云端构建物分别为 [MSVC x64](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431058934/artifacts/17286376146) 和 [Android arm64](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431058934/artifacts/17286341632)。Actions 产物受保留期与登录要求限制。
+
+## 出站归因和播放器回归
+
+[21dc9c9 CI](https://github.com/chenyifan030206-png/clearlink/actions/runs/50431691964) 在联网 Ubuntu runner 对签名探针做 30 轮同进程 strace，命令为 python3 docs/test/trace.py rtc/peer_probe。trace.jsonl 共 30 个成功退出，829 次可解析带地址发送均指向本机接口，120 次连接系统调用目标为未指定地址。只归类 connect、sendto、sendmsg、sendmmsg 携带的 IPv4/IPv6 地址，不含已连接套接字 write、内核后台流量及其他进程。WSL 重新拉取时网络中断，未在本机重复本轮追踪。不能推出整个应用无外发。
+
+下载并核对 a84928d 两个云端 ZIP 的 GitHub SHA256 后，本机复验云 APK 签名和对齐，见 ci_apk.txt。旧 MSVC EXE 激活编码器 3 个、解码器 0 个，首次播放时钟没有前进，见 ci_playback.txt。随后两种旧包各重复 5 次，本地旧包 1 次无进度，见 repeat.txt。旧包仅供定位。
+
+22b288b 改为等待 MFPlay 加载媒体项后再启动播放，并将检测阈值提高至 100 ms。windows_repeat.txt 为本地 MinGW EXE 连续 30 次结果。全部达到阈值。媒体位置单位为 100 ns，不能作为延迟使用。尚无画面外观、完整帧数或长时间运行证据。
+
+[最终代码构建 e034ee5](https://github.com/chenyifan030206-png/clearlink/actions/runs/50432098680) 的 MSVC 产物下载后核对 GitHub ZIP 摘要，再在本机运行 30 次 --play-test，全部达到 100 ms 进度阈值，见 msvc_repeat.txt。解压后的 ClearLink.exe SHA256 为 3ef8dd7cdc662d9d2ed1936598f82b2ee7778b24b51a16d5f8c6528878b79170。本地压缩包仍采用独立 MinGW 构建，哈希见清单。

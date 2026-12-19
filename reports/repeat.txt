@@ -1,0 +1,10 @@
+dist/ClearLink.exe MF local sample started=1 position_100ns=85690
+dist/ClearLink.exe MF local sample started=1 position_100ns=115568
+dist/ClearLink.exe MF local sample started=1 position_100ns=0
+dist/ClearLink.exe MF local sample started=1 position_100ns=107055
+dist/ClearLink.exe MF local sample started=1 position_100ns=130036
+dist/17286376146/ClearLink.exe MF local sample started=1 position_100ns=93261
+dist/17286376146/ClearLink.exe MF local sample started=1 position_100ns=82970
+dist/17286376146/ClearLink.exe MF local sample started=1 position_100ns=85587
+dist/17286376146/ClearLink.exe MF local sample started=1 position_100ns=112578
+dist/17286376146/ClearLink.exe MF local sample started=1 position_100ns=123041

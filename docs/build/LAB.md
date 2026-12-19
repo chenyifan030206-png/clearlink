@@ -17,7 +17,7 @@
 
 ## 复现
 
-应用源码取 5428d3c，最新实验探针用分支当前版本。Windows 下 Android 工程请复制到纯英文短路径，保持 apps、platform、tests、core、根 CMakeLists.txt 相对位置。
+Windows 应用源码取 22b288b，Android 应用取 5428d3c，最新实验探针用分支当前版本。Windows 下 Android 工程请复制到纯英文短路径，保持 apps、platform、tests、core、根 CMakeLists.txt 相对位置。
 
 - Windows 本地包在 WSL Ubuntu 24.04 用 g++-mingw-w64-x86-64-posix 执行 `bash tools/windows.sh`。云端用 windows-2022、CMake 和 MSVC Release。资源内嵌，无需复制 MP4。
 - Android 用 JDK 17、Gradle 8.11.1、AGP 8.9.2、Kotlin 2.1.21、SDK 36、Build Tools 35.0.0、NDK 28.2.13676358、CMake 3.22.1。设置 ANDROID_HOME，在根目录执行 `gradle -p apps/android assembleDebug`。缓存齐全可加 --offline。产物在 apps/android/build/outputs/apk/debug。验包命令见 .github/workflows/lab.yml。该 AGP 对 SDK 36 的支持警告被抑制，发行前须重新核定工具与目标 API。

@@ -7,6 +7,6 @@ debug APK v2 and alignment,PASS,STATIC,apk.txt
 dependency query 96 coordinates,PARTIAL,STATIC,osv.json
 system identity and DTLS binding,NOT_RUN,REAL_DEVICE,BLOCKERS.md
 candidate filtering before network,NOT_RUN,REAL_NETWORK,BLOCKERS.md
-online destination attribution,NOT_RUN,REAL_NETWORK,BLOCKERS.md
+online destination attribution,PARTIAL,CI,trace.jsonl
 production signing,BLOCKED,STATIC,BLOCKERS.md
 ephemeral signed SDP negative and replay tests,PASS,CI,ci_binding.csv
