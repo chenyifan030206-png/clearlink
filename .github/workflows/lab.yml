@@ -1,6 +1,7 @@
 name: ClearLink Lab
 on:
   push:
+    paths-ignore: ['reports/**', 'docs/**', 'README.md', 'third_party/manifest/**']
     branches: [feature/clearlink-v0.3-implementation]
   workflow_dispatch:
 permissions:
@@ -29,6 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg libssl-dev
           bash tools/check.sh
+          python3 tools/file_lab.py
           cmake -S . -B rtc -DCL_RTC=ON
           cmake --build rtc --parallel 2
           ctest --test-dir rtc -R "^rtc$" -V --repeat until-fail:30

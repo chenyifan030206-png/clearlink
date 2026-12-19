@@ -3,7 +3,11 @@
 #include <mfplay.h>
 #include <shlwapi.h>
 #include "clearlink/session.h"
+#ifdef __MINGW32__
 extern "C" HRESULT WINAPI MFCreateMFByteStreamOnStream(IStream*, IMFByteStream**);
+#else
+#include <mfidl.h>
+#endif
 #include <cstdio>
 
 static IMFPMediaPlayer* player;
