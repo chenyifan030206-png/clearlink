@@ -1,0 +1,15 @@
+component,source,revision,license,scope
+ClearLink,https://github.com/chenyifan030206-png/clearlink,5428d3c1be91d3c6805611ccedce6b0c357d1a46,project rights review,local APK
+ClearLink,https://github.com/chenyifan030206-png/clearlink,22b288b4fff13312f528398b1888b116a55b9d87,project rights review,local EXE
+libdatachannel,https://github.com/paullouisageneau/libdatachannel,d4c176b25052284f119263f095492410ed29d3d9,MPL-2.0,RTC LAB only
+libjuice,https://github.com/paullouisageneau/libjuice,9924b454794e00237192c799b7d07d9c7b00af2e,MPL-2.0,RTC LAB only
+usrsctp,https://github.com/paullouisageneau/usrsctp,b80710d09ae9e5921d32fa23d1f9db22fa851c83,BSD-3-Clause,RTC LAB only
+libsrtp,https://github.com/cisco/libsrtp,d33b8ffb1491a0b4b58a206889f09800cf7310ab,BSD-3-Clause file review pending,RTC LAB only
+plog,https://github.com/SergiusTheBest/plog,94899e0b926ac1b0f4750bfbd495167b4a6ae9ef,MIT,RTC LAB only
+json,https://github.com/nlohmann/json,55f93686c01528224f448c19128836e7df245f72,MIT,upstream gitlink only
+OpenSSL,Ubuntu noble,3.0.13,Apache-2.0,local TLS LAB
+FFmpeg,Ubuntu noble,6.1.1-3ubuntu5,GPL build,fixture generation only
+Windows MF,Microsoft,system,Windows SDK terms,system DLL
+MinGW-w64,Ubuntu noble,13-posix,GCC runtime exception and MinGW notices review,static EXE
+Android NDK,Google,28.2.13676358,NDK notices and LLVM runtime review,arm64 JNI
+AndroidX and Kotlin,android_runtime.csv,debugRuntimeClasspath,POM detail in android_runtime.csv,APK including metadata

@@ -1,0 +1,1 @@
+H.264 hardware MFT activated   ENC 3   DEC 0

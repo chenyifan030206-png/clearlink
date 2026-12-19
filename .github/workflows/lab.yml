@@ -1,0 +1,67 @@
+name: ClearLink Lab
+on:
+  push:
+    paths-ignore: ['reports/**', 'docs/**', 'README.md', 'third_party/manifest/**']
+    branches: [feature/clearlink-v0.3-implementation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: cmake -S . -B build
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ClearLink-x64-lab
+          path: build/Release/ClearLink.exe
+          if-no-files-found: error
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libssl-dev strace
+          bash tools/check.sh
+          python3 tools/file_lab.py
+          cmake -S . -B rtc -DCL_RTC=ON
+          cmake --build rtc --parallel 2
+          ctest --test-dir rtc -R "^rtc$" -V --repeat until-fail:30
+          python3 docs/test/trace.py rtc/peer_probe
+          mkdir -p /tmp/cl-net-test/tools
+          cp tools/{lab_network.sh,topology.sh,probe_runs.py} /tmp/cl-net-test/tools/
+          cp rtc/peer_probe /tmp/cl-net-test/
+          cd /tmp/cl-net-test
+          sudo bash tools/lab_network.sh /tmp/cl-net-test/peer_probe | tee runs.csv
+          test "$(wc -l < runs.csv)" -eq 121
+  android-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" "cmake;3.22.1" "build-tools;35.0.0"
+          cmake -S . -B arm -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+          cmake --build arm --target clearlink
+
+
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o gradle.zip
+          echo 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  gradle.zip' | sha256sum -c -
+          unzip -q gradle.zip
+          gradle-8.11.1/bin/gradle -p apps/android assembleDebug
+          apk=apps/android/build/outputs/apk/debug/ClearLinkLab-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ClearLink-arm64-lab
+          path: apps/android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

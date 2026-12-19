@@ -1,0 +1,3 @@
+artifact,bytes,idle_cpu,private_ws,pss,evidence
+ClearLink.exe,632832,null,null,null,STATIC
+ClearLink-arm64.apk,24819107,null,null,null,STATIC
