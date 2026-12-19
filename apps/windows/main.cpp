@@ -14,6 +14,8 @@ static IMFPMediaPlayer* player;
 static HWND video, status;
 static cl_owner* owner;
 static uint64_t epoch;
+static ULONGLONG deadline;
+static bool requested, playing;
 
 static void stop() {
     cl_stop_local(owner, CL_VIEW);
@@ -51,10 +53,12 @@ static bool play(HWND window) {
     if (FAILED(hr)) return false;
     hr=player->SetMediaItem(item);
     item->Release();
-    if (FAILED(hr) || FAILED(player->Play())) return false;
+    if (FAILED(hr)) return false;
+    // SetMediaItem completes asynchronously. Wait for the loaded item before Play.
+    requested=playing=false;
+    deadline=GetTickCount64()+5000;
     SetWindowTextW(status,L"Local preview   /   720p30   /   No screen capture");
-    SetTimer(window,1,100,nullptr);
-    return true;
+    return SetTimer(window,1,25,nullptr)!=0;
 }
 
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
@@ -78,7 +82,24 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
     case WM_TIMER:
         if (player) {
             MFP_MEDIAPLAYER_STATE state;
-            if (FAILED(player->GetState(&state)) || state==MFP_MEDIAPLAYER_STATE_STOPPED) stop();
+            if (FAILED(player->GetState(&state)) || GetTickCount64()>=deadline) {
+                stop();
+                SetWindowTextW(status,L"Playback timeout or device unavailable");
+            } else if (!requested) {
+                IMFPMediaItem* loaded=nullptr;
+                if (SUCCEEDED(player->GetMediaItem(&loaded)) && loaded) {
+                    loaded->Release();
+                    requested=true;
+                    if (FAILED(player->Play())) {
+                        stop();
+                        SetWindowTextW(status,L"Playback failed");
+                    }
+                }
+            } else if (state==MFP_MEDIAPLAYER_STATE_PLAYING) {
+                playing=true;
+            } else if (playing && state==MFP_MEDIAPLAYER_STATE_STOPPED) {
+                stop();
+            }
         } else KillTimer(w,1);
         return 0;
     case WM_COMMAND:
@@ -112,7 +133,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
     if (std::string(args)=="--play-test") {
         bool started=play(h);
         LONGLONG position=0;
-        for(int i=0; started && i<100 && !position; ++i) {
+        for(int i=0; started && i<260 && position<1000000; ++i) {
             MSG event{};
             while(PeekMessage(&event,nullptr,0,0,PM_REMOVE)) DispatchMessage(&event);
             if (!player) break;
@@ -126,7 +147,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
         DestroyWindow(h);
         MFShutdown();
         CoUninitialize();
-        return position>0 ? 0 : 4;
+        return position>=1000000 ? 0 : 4;
     }
     ShowWindow(h,show);
     MSG msg{};
