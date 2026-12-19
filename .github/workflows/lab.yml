@@ -1,5 +1,8 @@
 name: ClearLink Lab
-on: workflow_dispatch
+on:
+  push:
+    branches: [feature/clearlink-v0.3-implementation]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -22,7 +25,7 @@ jobs:
           bash tools/check.sh
           cmake -S . -B rtc -DCL_RTC=ON
           cmake --build rtc --parallel 2
-          ctest --test-dir rtc --output-on-failure
+          ctest --test-dir rtc --output-on-failure --repeat until-fail:30
   android-core:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -32,3 +35,4 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           cmake -S . -B arm -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
           cmake --build arm --target clearlink
+
