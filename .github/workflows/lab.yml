@@ -28,12 +28,13 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libssl-dev
+          sudo apt-get install -y ffmpeg libssl-dev strace
           bash tools/check.sh
           python3 tools/file_lab.py
           cmake -S . -B rtc -DCL_RTC=ON
           cmake --build rtc --parallel 2
           ctest --test-dir rtc -R "^rtc$" -V --repeat until-fail:30
+          python3 docs/test/trace.py rtc/peer_probe
           mkdir -p /tmp/cl-net-test/tools
           cp tools/{lab_network.sh,topology.sh,probe_runs.py} /tmp/cl-net-test/tools/
           cp rtc/peer_probe /tmp/cl-net-test/
