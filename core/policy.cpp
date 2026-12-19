@@ -1,9 +1,11 @@
-#include "policy.h"
+#include "clearlink/feedback.h"
 #include <algorithm>
 #include <new>
 struct cl_session {
     uint64_t gen, last=0;
     enum { New, Pending, Active, Closed } state=New;
+    uint64_t feedback_seq=0;
+    bool bulk=false;
     unsigned caps=0, rate=1000, good=0, bad=0;
 };
 cl_session* cl_create(uint64_t g) {return g ? new(std::nothrow) cl_session{g}:nullptr;}
@@ -49,4 +51,28 @@ unsigned cl_rate_kbps(cl_session* s,int fresh,int loss,int excess,int queue){
         }else s->good=0;
     }
     return s->rate;
+}
+
+unsigned cl_budget(cl_session* s,const cl_feedback* f,unsigned ceiling) {
+    if (!s || s->state!=cl_session::Active) return 0;
+    s->bulk=false;
+    bool valid=f && f->size==sizeof(*f) && f->version==1 && f->epoch==s->gen &&
+        f->sequence>s->feedback_seq && f->interval_ms==500 && f->age_ms<500 &&
+        f->packets && f->lost<=f->packets && f->received_bytes && f->jitter_us>=0 &&
+        f->excess_rtt_ms>=0 && f->send_ms>=0 && f->decode_ms>=0 && f->render_ms>=0;
+    if (!valid || !ceiling) {
+        cl_rate_kbps(s,0,0,0,0);
+        return s->rate=std::min(s->rate,ceiling);
+    }
+    if (f->sequence!=s->feedback_seq+1) s->good=s->bad=0;
+    s->feedback_seq=f->sequence;
+    int loss=int((1000ull*f->lost+f->packets-1)/f->packets);
+    int queue=std::max({f->send_ms,f->decode_ms,f->render_ms});
+    s->bulk=queue<10 && loss<10 && f->excess_rtt_ms<10 && ceiling>1000;
+    if (!s->rate) s->rate=1000;
+    auto rate=cl_rate_kbps(s,1,loss,f->excess_rtt_ms,queue);
+    return s->rate=std::min(rate,ceiling);
+}
+int cl_bulk_ready(const cl_session* s) {
+    return s && s->state==cl_session::Active && s->bulk;
 }
