@@ -34,6 +34,12 @@ jobs:
           cmake -S . -B rtc -DCL_RTC=ON
           cmake --build rtc --parallel 2
           ctest --test-dir rtc -R "^rtc$" -V --repeat until-fail:30
+          mkdir -p /tmp/cl-net-test/tools
+          cp tools/{lab_network.sh,topology.sh,probe_runs.py} /tmp/cl-net-test/tools/
+          cp rtc/peer_probe /tmp/cl-net-test/
+          cd /tmp/cl-net-test
+          sudo bash tools/lab_network.sh /tmp/cl-net-test/peer_probe | tee runs.csv
+          test "$(wc -l < runs.csv)" -eq 121
   android-core:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
