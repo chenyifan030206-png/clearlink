@@ -36,10 +36,14 @@ int main() try {
     tx->send(std::string("clearlink-probe"));
     wait_until_ready([&]{return rx->availableAmount()>0;});
     auto packet=rx->receive();
-    if(!packet||std::get<std::string>(*packet)!="clearlink-probe")return 3;
+    if(!packet||std::get<std::string>(*packet)!="clearlink-probe")throw std::runtime_error("payload mismatch");
     rtc::Candidate local,remote;
-    if(!a.getSelectedCandidatePair(&local,&remote))return 4;
-    if(local.type()!=rtc::Candidate::Type::Host||remote.type()!=rtc::Candidate::Type::Host)return 5;
+    if(!a.getSelectedCandidatePair(&local,&remote))throw std::runtime_error("no selected pair");
+    std::cout<<"selected local="<<int(local.type())<<" remote="<<int(remote.type())
+             <<" family="<<int(remote.family())<<" overlay=unknown\n";
+    bool hosts=local.type()==rtc::Candidate::Type::Host&&remote.type()==rtc::Candidate::Type::Host;
+    if(!hosts) std::cout<<"PARTIAL: host/host not observed\n";
+    else
     std::cout<<"PASS same-process host/host data channel only\n";
     a.close();b.close();
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

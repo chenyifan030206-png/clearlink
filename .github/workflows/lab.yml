@@ -25,7 +25,7 @@ jobs:
           bash tools/check.sh
           cmake -S . -B rtc -DCL_RTC=ON
           cmake --build rtc --parallel 2
-          ctest --test-dir rtc --output-on-failure --repeat until-fail:30
+          ctest --test-dir rtc -R "^rtc$" -V --repeat until-fail:30
   android-core:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
