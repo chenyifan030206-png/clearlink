@@ -1,0 +1,11 @@
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
+ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+PASS 131072 scope/request/local/platform cases + replay, revoke, TURN policy and rate traces
+PASS untrusted client rejected by TLS
+PASS deny zero video bytes
+PASS wrong-role zero video bytes
+PASS replay zero video bytes
+PASS expired zero video bytes
+PASS revoke zero video bytes
+PASS TLSv1.3 640x360 H.264 30 decoded frames, bytes 243779 sha256 1e8815e77ac357075351048a0af14f2069747d916cab60e8a9aa37df11549664

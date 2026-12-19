@@ -1,5 +1,6 @@
 """Local-only mutual TLS test. Synthetic video, no desktop or OS input."""
 import ctypes as c
+import time, struct
 import hashlib, socket, ssl, subprocess, tempfile, sys, secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -50,6 +51,15 @@ def run(case):
             session=lib.cl_create(epoch)
             try:
                 with server.wrap_socket(raw,server_side=True) as conn:
+                    # The TLS record layer authenticates this single-use challenge.
+                    # Both endpoints are pinned fixtures. No DTLS claim.
+                    challenge=struct.pack("!BBQ32s",1,2,epoch,secrets.token_bytes(32))
+                    deadline=time.monotonic()+2
+                    conn.sendall(challenge)
+                    response=exact(conn,len(challenge))
+                    if response!=challenge or time.monotonic()>=deadline:
+                        conn.sendall(bytes(4))
+                        return conn.version()
                     assert lib.cl_bind(session,epoch,1,1)
                     assert not lib.cl_dispatch(session,epoch,1,1)
                     mask=lib.cl_consent(session,epoch,1,31,0 if case=='deny' else 31,31)
@@ -63,7 +73,14 @@ def run(case):
         result=pool.submit(host)
         with socket.create_connection(listener.getsockname(),timeout=5) as raw:
             with (unknown if case=='unknown' else client).wrap_socket(raw,server_hostname='host') as conn:
-                try: size=int.from_bytes(exact(conn,4),'big')
+                try:
+                    response=exact(conn,42)
+                    if case=='wrong-role': response=response[:1]+bytes([1])+response[2:]
+                    if case=='replay': response=previous[0]
+                    if case=='expired': time.sleep(2.1)
+                    if case=='deny': previous.append(response)
+                    conn.sendall(response)
+                    size=int.from_bytes(exact(conn,4),'big')
                 except (ssl.SSLError,EOFError,ConnectionResetError):
                     assert case=='unknown'
                     assert isinstance(result.exception(),ssl.SSLCertVerificationError)
@@ -85,4 +102,5 @@ with tempfile.TemporaryDirectory() as t:
     root=Path(t)
     a,b,d=cert('host'),cert('client'),cert('unknown')
     server,client,unknown=ctx(True,a,b),ctx(False,b,a),ctx(False,d,a)
-    for case in ('unknown','deny','revoke','view'): run(case)
+    previous=[]
+    for case in ('unknown','deny','wrong-role','replay','expired','revoke','view'): run(case)
