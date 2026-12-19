@@ -1,0 +1,12 @@
+case,status,scope,evidence
+mutual TLS unknown peer,PASS,LOOPBACK,rerun.txt
+deny replay expired role revoke zero bytes,PASS,LOOPBACK,rerun.txt
+local session epoch and consent,PASS,UNIT,sanitizers.txt
+staging no overwrite and revoke,PASS,UNIT,files.txt
+debug APK v2 and alignment,PASS,STATIC,apk.txt
+dependency query 96 coordinates,PARTIAL,STATIC,osv.json
+system identity and DTLS binding,NOT_RUN,REAL_DEVICE,BLOCKERS.md
+candidate filtering before network,NOT_RUN,REAL_NETWORK,BLOCKERS.md
+online destination attribution,NOT_RUN,REAL_NETWORK,BLOCKERS.md
+production signing,BLOCKED,STATIC,BLOCKERS.md
+ephemeral signed SDP negative and replay tests,PASS,CI,ci_binding.csv

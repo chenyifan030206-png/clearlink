@@ -1,0 +1,26 @@
+{
+  "version": "0.3-lab",
+  "base": "8d1b7b55c3caf01d517f06f9ea9e53764692acd5",
+  "local_build": "5428d3c1be91d3c6805611ccedce6b0c357d1a46",
+  "artifacts": [
+    {
+      "file": "ClearLink.exe",
+      "bytes": 632832,
+      "sha256": "935e84f954d1f170a5ec132b464e080cf624a25174c77721dcba6dcc3f20e793",
+      "signature": "unsigned MinGW x64"
+    },
+    {
+      "file": "ClearLink-arm64.apk",
+      "bytes": 24819107,
+      "sha256": "84295afee17fe3c8766d5040fc3668cd3dcdd433635f6480d975a1a2a733bfa4",
+      "signature": "Android debug v2"
+    }
+  ],
+  "sample_sha256": "cea453c24efe4eb0d586c22328ee46cccff8f740b12c276e2a8a320b7dd31b9c",
+  "ci_commit": "74166a7e285e6a22cb6169ab8f0e99764fc703f9",
+  "ci": "https://github.com/chenyifan030206-png/clearlink/actions/runs/50430490115",
+  "ci_artifacts": {
+    "msvc": 17284689381,
+    "android_debug": 17284644721
+  }
+}
