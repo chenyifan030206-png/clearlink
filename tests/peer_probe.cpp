@@ -1,6 +1,7 @@
 // In-process WebRTC interoperability lab only. Never accepts user-provided SDP.
 #include <rtc/rtc.hpp>
 #include <chrono>
+#include "binding.hpp"
 #include <thread>
 #include <iostream>
 #include <future>
@@ -23,10 +24,22 @@ int main() try {
     auto future=incoming->get_future();
     b.onDataChannel([incoming](auto channel){incoming->set_value(channel);});
     auto tx=a.createDataChannel("probe");
-    auto exchange=[](Peer& from, Peer& to, rtc::Description::Type type){
+    auto controller=lab::generate(),host=lab::generate();
+    const auto nonce=lab::challenge();
+    auto exchange=[&](Peer& from, Peer& to, rtc::Description::Type type){
         from.setLocalDescription(type);
         wait_until_ready([&]{return from.gatheringState()==Peer::GatheringState::Complete;});
-        to.setRemoteDescription(from.localDescription().value());
+        auto description=from.localDescription().value();
+        auto candidates=description.candidates();
+        lab::check(description.fingerprint().has_value() && !candidates.empty() && candidates.size()<=16);
+        for (auto& c:candidates) {
+            lab::check(c.type()==rtc::Candidate::Type::Host &&
+                c.transportType()==rtc::Candidate::TransportType::Udp);
+        }
+        bool offer=type==rtc::Description::Type::Offer;
+        lab::bind(offer?controller.get():host.get(),offer?host.get():controller.get(),
+                  nonce,offer?'C':'H',std::string(description));
+        to.setRemoteDescription(description);
     };
     exchange(a,b,rtc::Description::Type::Offer);
     exchange(b,a,rtc::Description::Type::Answer);
