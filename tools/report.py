@@ -12,11 +12,11 @@ for filename,signature in [("ClearLink.exe","unsigned MinGW x64"),("ClearLink-ar
     p=Path("dist")/filename
     files.append(dict(file=p.name,bytes=p.stat().st_size,sha256=digest(p),signature=signature))
 write("build_manifest.json",dict(version="0.3-lab",base="8d1b7b55c3caf01d517f06f9ea9e53764692acd5",
-    local_build="5428d3c1be91d3c6805611ccedce6b0c357d1a46",artifacts=files,
+    local_build=dict(android="5428d3c1be91d3c6805611ccedce6b0c357d1a46",windows="22b288b4fff13312f528398b1888b116a55b9d87"),artifacts=files,
     sample_sha256=digest(Path("apps/android/src/main/res/raw/pattern.mp4")),
-    ci_commit="74166a7e285e6a22cb6169ab8f0e99764fc703f9",
-    ci="https://github.com/chenyifan030206-png/clearlink/actions/runs/50430490115",
-    ci_artifacts={"msvc":17284689381,"android_debug":17284644721}))
+    baseline_ci_commit="74166a7e285e6a22cb6169ab8f0e99764fc703f9",
+    baseline_ci="https://github.com/chenyifan030206-png/clearlink/actions/runs/50430490115",
+    baseline_ci_artifacts={"msvc":17284689381,"android_debug":17284644721}))
 with (out/"resources.csv").open("w",newline="") as f:
     w=csv.writer(f)
     w.writerow(["artifact","bytes","idle_cpu","private_ws","pss","evidence"])
