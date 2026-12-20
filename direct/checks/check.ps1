@@ -14,7 +14,7 @@ if($LASTEXITCODE){throw 'compiler failed'}
 if($LASTEXITCODE){throw "pairing failed"}
 & $c /nologo /r:System.Security.dll /platform:x64 /target:exe /out:Media.exe /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /r:System.Web.Extensions.dll /resource:live.html,live.html Session.cs Page.cs Media.cs
 if($LASTEXITCODE){throw 'compiler failed'}
-& $c /nologo /r:System.Security.dll /platform:x64 /target:exe /out:Standby.exe /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /r:System.Web.Extensions.dll /resource:live.html,live.html Session.cs Window.cs Page.cs Standby.cs
+& $c /nologo /r:System.Security.dll /platform:x64 /target:exe /out:Standby.exe /r:QRCoder.dll /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /r:System.Web.Extensions.dll /resource:live.html,live.html Session.cs Window.cs Page.cs Standby.cs
 if($LASTEXITCODE){throw 'compiler failed'}
 ./Standby.exe
 if($LASTEXITCODE){throw 'standby failed'}

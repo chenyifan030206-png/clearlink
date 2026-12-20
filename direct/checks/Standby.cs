@@ -24,6 +24,9 @@ sealed partial class Window {
     }
     async Task Exercise(){
         Console.WriteLine("Default interface "+((Lan)lan.SelectedItem).Label);
+        using(var sample=SetupImage("T",IPAddress.Parse("100.111.22.33"),"0123456789ABCDEF0123456789ABCDEF"))
+        using(var shown=new System.Drawing.Bitmap(sample,236,236))
+            shown.Save("setup.png",System.Drawing.Imaging.ImageFormat.Png);
         tail.Checked=true;
         if(!keep.Enabled||fast.Enabled)throw new Exception("Wrong Tailscale controls");
         foreach(Lan item in lan.Items)if(!Session.TailAddress(item.IP))throw new Exception("Unexpected fallback");

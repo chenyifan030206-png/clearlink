@@ -35,6 +35,8 @@ class Main : Activity() {
         val b=ip.split('.')
         return b.size==4&&b[0]=="100"&&(b[1].toIntOrNull()?:0) in 64..127
     }
+    private var setup:Setup?=null
+    private var refreshActions:()->Unit={}
     private lateinit var wan: RadioButton
     private val memory by lazy { getSharedPreferences("trusted",MODE_PRIVATE) }
     private var verifyDialog: android.app.AlertDialog?=null
@@ -67,7 +69,18 @@ class Main : Activity() {
         label("清联    ClearLink",26,0).apply{
             setTextColor(ink);setTypeface(null,android.graphics.Typeface.BOLD)
         }
-        label("远程桌面   /   设备直连",14,5).setTextColor(teal)
+        label("远程桌面   /   扫码配对 · 一键连接",14,5).setTextColor(teal)
+        status=label("只扫描自己电脑上显示的清联二维码。",14,14)
+        status.setTextColor(teal)
+        val history=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;add(this,12)}
+        val scan=Button(this).apply{
+            text="扫码连接电脑";setTextColor(Color.WHITE);background=rounded(teal,teal);minHeight=dp(52)
+            setOnClickListener{
+                if(session!=null)return@setOnClickListener
+                if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScan()
+                else requestPermissions(arrayOf(android.Manifest.permission.CAMERA),15)
+            };add(this,14)
+        }
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             background=rounded(Color.WHITE,Color.rgb(223,232,238))
@@ -93,6 +106,11 @@ class Main : Activity() {
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine=true;row(this,7)
         }
+        address.addTextChangedListener(object:android.text.TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+            override fun afterTextChanged(s:android.text.Editable?){if(setup?.ip!=s.toString())setup=null}
+        })
         val help=TextView(this).apply{setTextColor(teal);textSize=13f}
         row(help,8)
         fun explain(){
@@ -108,6 +126,8 @@ class Main : Activity() {
         modes.setOnCheckedChangeListener{_,_->explain()};explain()
         caption("访问密钥",18)
         pass=EditText(this).apply {
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener{_,action,_->if(action==android.view.inputmethod.EditorInfo.IME_ACTION_GO&&session==null){connect();true}else false}
             hint="至少 6 位，已配对可留空"
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
@@ -134,26 +154,24 @@ class Main : Activity() {
             text="连接电脑";setTextColor(Color.WHITE);background=rounded(teal,teal);minHeight=dp(54)
             setOnClickListener { if(session==null)connect() else stop("已断开") };row(this,8)
         }
-        status=label("首次连接请对照设备图案，确认后即可配对。",14,18)
-        status.setTextColor(teal)
-        val history=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;add(this,16)}
+        refreshActions={scan.isEnabled=session==null}
         fun refresh(){
             history.removeAllViews()
-            val ips=memory.all.keys.filter{it.startsWith("pin-")}.map{it.drop(4)}.sorted()
-            if(ips.isEmpty())return
-            history.addView(TextView(this).apply{text="已配对的电脑";textSize=17f;setTextColor(ink)})
+            val ips=memory.all.keys.filter{it.startsWith("pin-")}.map{it.drop(4)}.sortedBy{it!=memory.getString("last","")}
+            if(ips.isEmpty()){history.visibility=View.GONE;return}
+            history.visibility=View.VISIBLE
+            history.addView(TextView(this).apply{text="轻点设备即可连接";textSize=17f;setTextColor(ink)})
             ips.forEach{ip->
                 val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
                 val mode=memory.getBoolean("mode-"+ip,false)
                 val vpn=memory.getBoolean("tail-"+ip,false)
                 val device=Button(this).apply{
-                    text=ip+"   ·   "+if(vpn)"Tailscale" else if(mode)"手动" else "局域网";setTextColor(ink)
+                    text="连接  "+ip+"  ·  "+if(vpn)"Tailscale" else if(mode)"手动" else "局域网";setTextColor(ink)
                     background=rounded(Color.WHITE,Color.LTGRAY)
                     setOnClickListener{
                         if(session==null){
-                            address.setText(ip);pass.text.clear();modes.check(if(vpn)tail.id else if(mode)remote.id else local.id)
-                            status.text="已选择配对设备，点「连接电脑」即可重连。"
-                            home.smoothScrollTo(0,0)
+                            setup=null;address.setText(ip);pass.text.clear();modes.check(if(vpn)tail.id else if(mode)remote.id else local.id)
+                            home.scrollTo(0,0);connect()
                         }
                     }
                 }
@@ -180,31 +198,54 @@ class Main : Activity() {
         localButton=local
         label("异地连接期间请保持 Tailscale 开启。离开清联会断开当前画面。",13,18)
     }
+    private fun launchScan(){startActivityForResult(android.content.Intent(this,Scan::class.java),15)}
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
+        super.onRequestPermissionsResult(code,permissions,results)
+        if(code==15&&results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScan()
+        else status.text="相机未授权，仍可手动连接。"
+    }
+    override fun onActivityResult(request:Int,result:Int,data:android.content.Intent?){
+        super.onActivityResult(request,result,data)
+        if(request!=15||session!=null)return
+        val q=Setup.parse(data?.getStringExtra("setup").orEmpty())
+        if(result!=RESULT_OK||q==null){status.text="未完成扫码，可重新扫描或手动连接";return}
+        val saved=memory.getString("pin-"+q.ip,"").orEmpty()
+        if(saved.isNotEmpty()&&saved!=q.pin){status.text="设备身份与已配对记录不符，已阻止连接";return}
+        pass.text.clear();address.setText(q.ip);setup=q
+        when(q.mode){"T"->tail;"W"->wan;else->localButton}.isChecked=true
+        if(saved.isNotEmpty()){connect();return}
+        status.text="已识别 "+q.ip+"，请输入电脑的访问密钥"
+        pass.requestFocus()
+        pass.post{getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(pass,1)}
+    }
     private lateinit var localButton:RadioButton
     private var refreshHistory:()->Unit={}
     private fun connect(){
         val ip=address.text.toString().trim()
         val bytes=ip.split('.').mapNotNull{it.toIntOrNull()}
-        val key=memory.getString("pin-"+ip,"").orEmpty()
+        val saved=memory.getString("pin-"+ip,"").orEmpty()
+        val scanned=setup?.takeIf{it.ip==ip&&it.mode==(if(tail.isChecked)"T" else if(wan.isChecked)"W" else "L")}
+        if(scanned!=null&&saved.isNotEmpty()&&saved!=scanned.pin){status.text="设备身份变更，已阻止连接";return}
+        val key=scanned?.pin?:saved
         if(bytes.size!=4||bytes.any {it !in 0..255}||bytes.joinToString(".")!=ip||
             bytes[0] !in 1..223||bytes[0]==127||(bytes[0]==169&&bytes[1]==254)||
             (!wan.isChecked&&!tail.isChecked&&!InetAddress.getByAddress(bytes.map {it.toByte()}.toByteArray()).isSiteLocalAddress)){
             status.text="请检查 IPv4 地址和连接模式";return
         }
         if(tail.isChecked&&!tailIP(ip)){status.text="请填电脑的 Tailscale 地址，不能填 WLAN 或 WSL 地址";return}
-        if((key.isEmpty()||pass.text.isNotEmpty())&&pass.text.toString().trim().length<6){
+        if((saved.isEmpty()||pass.text.isNotEmpty())&&pass.text.toString().trim().length<6){
             status.text="访问密钥至少 6 位";return
         }
         start.text="断开";address.isEnabled=false;status.text="正在连接 $ip · TCP 47936…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val link=Link(ip,key,pass.text.toString(),wan.isChecked||tail.isChecked,tail.isChecked)
         pass.text.clear();pass.isEnabled=false;tail.isEnabled=false;wan.isEnabled=false;localButton.isEnabled=false
-        session=link
+        setup=null;session=link;refreshActions()
         Thread {link.run()}.start()
     }
     private fun stop(reason:String){
         val old=session
-        session=null;old?.close()
+        session=null;old?.close();refreshActions()
         view?.let {root.removeView(it);it.destroy()};view=null
         home.visibility=View.VISIBLE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

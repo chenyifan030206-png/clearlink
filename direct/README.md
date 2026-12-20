@@ -1,22 +1,22 @@
-# 清联直连 1.4 · 使用说明
+# 清联直连 1.5 · 使用说明
 
-请两端同时升级至 1.4，原有的配对记录可以沿用。Windows x64 解压整个 Windows 目录，保留 DLL，普通用户启动 ClearLink.exe。需要 .NET Framework 4.8 和 Edge WebView2 Runtime。Windows 包未做 Authenticode 签名。Android 10 及以上打开 APK 覆盖安装，包名 cn.clearlink.direct，versionCode 14，与上一版本机包签名一致。系统 WebView 需支持 WebRTC。应用只申请网络权限，手机是控制端。
+请两端同时升级至 1.5，原有的配对记录可以沿用。Windows x64 解压整个 Windows 目录，保留 DLL，普通用户启动 ClearLink.exe。需要 .NET Framework 4.8 和 Edge WebView2 Runtime。Windows 包未做 Authenticode 签名。Android 10 及以上打开 APK 覆盖安装，包名 cn.clearlink.direct，versionCode 15，与上一版本机包签名一致。系统 WebView 需支持 WebRTC。手机是控制端。点击扫码时申请相机权限，在手机本地解码，不保存或上传相机画面。拒绝权限仍可手动连接。
 
 ## 异地连接 · 手机用移动数据，电脑用家中宽带
 
 1. 分别安装官方 [Windows Tailscale](https://tailscale.com/download/windows) 和 [Android Tailscale](https://tailscale.com/download/android)，使用同一个私人账号登录并保持连接，手机同意系统 VPN 请求。清联不收取 Tailscale 凭据。个人非商业使用可选 [Personal 免费方案](https://tailscale.com/pricing)。只加入自己信任的网络，留意网络中其他设备的访问权限。
-2. 电脑打开清联，选「异地 · Tailscale」。若看到「检测 Tailscale 连接」，先在 Tailscale 登录连接后再点检测。确认显示电脑的 100.x 地址，首次设置访问密钥。如需重复连接请勾选「保持被控」，然后点「等待连接」。无需路由器端口映射。
-3. 手机清联选「异地」，输入电脑显示的 100.x 地址及密钥。不要填手机自己的地址、WLAN 地址或 WSL 地址。第一次使用这个地址仍要核对彩色图案，电脑确认共享并选整屏，按需点「允许操作」。离开家之前先让手机关闭 Wi-Fi，用流量完成一次连接和重连。
+2. 电脑首次先保存至少 6 位的访问密钥。需要重连时先勾选「保持被控」。点「一键异地共享」自动选择 Tailscale 并等待连接。无需选择 WLAN 或 WSL，也无需设置端口映射。
+3. 在电脑旁用手机清联点「扫码连接电脑」，扫描自己电脑的二维码，输入一次访问密钥并连接。电脑确认设备并选择整屏，按需点「允许操作」。二维码只有连接模式、IPv4 和证书指纹，不含密钥。离开家前请用移动数据试连一次。之后在授权期内，点手机首页的已配对电脑即可重新连接，不需要再次扫码。此前已配对过 Tailscale 地址的用户可直接点该设备。仅配对过局域网地址的用户需要配对一次异地地址。
 4. 显示无法连接时，先在 Tailscale 中检查两台设备都在线并同属一个网络。检查 VPN 冲突、访问策略、电脑是否休眠及防火墙是否允许清联通过 Tailscale 接口接收来自自己手机的 TCP 47936。不要关闭防火墙。若电脑的 Tailscale 地址消失，请重新连接并再次开启共享。
 5. Tailscale 负责网络协调，无法直连时可使用 [DERP 加密中继](https://tailscale.com/docs/reference/derp-servers)。服务方会处理账号和网络连接元数据。中继可能增加延迟，建议从「流畅」开始。清联使用单 TCP 画面链路，不传声音。未在真实移动网络或 Tailscale 中继上测量延迟或稳定性。
 
-## 第一次连接
+## 手动连接或局域网连接
 
 1. 局域网模式下，电脑优先选择有 IPv4 网关的网卡。手机与电脑连同一 Wi-Fi 时请选 WLAN，勿用 WSL 或 VMware 虚拟地址。输入 6 至 96 位独立访问密钥，点「保存访问密钥」。推荐用密码管理器生成。不要使用电脑登录密码。
 2. 选择下表对应模式，点击「等待连接」。仅监听选定地址的 TCP 47936，普通模式下 100 秒内发起连接。需要持续等待时，先勾选「保持被控」。
-3. 主控端只需填写电脑 IPv4 地址和自设访问密钥。首次连接时请通过可信途径对照两端的彩色设备图案。确认图案完全相同之后才提交密钥，无需输入长安全码。图案不一致时取消。连续三次密钥错误后，当前进程暂停接受新连接 30 秒。
+3. 局域网也可以扫码。手动连接时主控端填写电脑 IPv4 地址和自设访问密钥。首次连接时请通过可信途径对照两端的彩色设备图案。确认图案完全相同之后才提交密钥，无需输入长安全码。图案不一致时取消。连续三次密钥错误后，当前进程暂停接受新连接 30 秒。
 4. 共享端核实请求来源，确认后才保存该设备身份，再在系统选择器选择共享画面。只信任自己持有或有授权的设备。若需操作请选择单显示器整屏。默认只读。
-5. 下次在同一地址可将密钥留空。手机记住上次地址，也可从已配对列表选择。遇到证书变更会拒绝连接，确认设备确实更换后才可使用「忘记此地址」并重新配对。普通模式每次仍需电脑批准共享。
+5. 下次在同一地址可将密钥留空。手机首页优先显示上次使用的设备。点设备卡片会直接发起连接。遇到证书变更会拒绝连接，确认设备确实更换后才可使用「忘记此地址」并重新配对。普通模式每次仍需电脑批准共享。
 6. 在电脑「更换密钥并撤销信任」可使所有旧授权失效。手机「忘记此地址」只清除本地记录。连接中可点击断开，或在被控端按 Ctrl + Shift + F12 急停。手机退出前台会停止会话。每次最多四小时。
 
 ## 保持被控
@@ -50,9 +50,15 @@
 
 Windows 当前用户 DPAPI 保护身份和配对记录。密钥以加盐 PBKDF2-SHA256 校验，改密后重新配对。首次访问密钥经图案确认身份的 TLS 1.2 连接发送，主控不保存访问密钥。设备使用持久密钥签署新挑战，Android 使用 Android Keystore。电脑身份证书有效期三年，过期需更换后重新配对。控制消息受本机授权、短期票据和序号限制。未接受独立安全审计。
 
-已核查 Tailscale 地址范围边界、网卡筛选及手动模式限制。在 Windows 回环中验证异地模式握手、错误密钥、首次配对、免密重连、限定设备和撤权。使用隔离身份与合成画面验证 Windows 窗体断开后两次重连及手动停止。用两个 WebView2 实例和合成运动画面验证 WebRTC 与 TLS 单端口路径、点按和中文消息、旧授权拒绝。未采集真实桌面、未执行系统输入，未验证手机输入法、真实异地网络或双机性能。APK 验签和上一版签名一致性已核对，未完成真机覆盖安装。旧 LAB CI 不覆盖本目录。
+已核查 Tailscale 地址范围边界、网卡筛选及手动模式限制。使用 Windows 生成的二维码与 Android 构建产物中的解析器、ZXing 验证模式、地址、指纹及异常数据拒绝，未验证真机摄像头。在 Windows 回环中验证异地模式握手、错误密钥、首次配对、免密重连、限定设备和撤权。使用隔离身份与合成画面验证 Windows 窗体断开后两次重连及手动停止。用两个 WebView2 实例和合成运动画面验证 WebRTC 与 TLS 单端口路径、点按和中文消息、旧授权拒绝。未采集真实桌面、未执行系统输入，未验证手机输入法、真实异地网络或双机性能。APK 验签和上一版签名一致性已核对，未完成真机覆盖安装。旧 LAB CI 不覆盖本目录。
 
 ## 构建
 
 
-工程目录 direct。Windows 使用 PowerShell 7、.NET Framework 4.8、NuGet 缓存 Microsoft.Web.WebView2 1.0.4314.35 ，运行 windows/Build.ps1。随包保留依赖许可证。Android 用 JDK 17、Gradle 8.11.1、AGP 8.9.2、Kotlin 2.1.21、SDK 36、Build Tools 35.0.0。设置 JAVA_HOME、ANDROID_HOME 和 Gradle PATH。首次需在纯英文路径准备 Gradle 缓存，android/Build.ps1 离线构建 Release 并使用本机本项目独立密钥签名。密钥在 LocalAppData 的 ClearLinkDirect/signing 内，口令由 Windows 当前用户 DPAPI 保护。不要上传该目录。另一台电脑重新生成的签名不能覆盖现有 APK。checks/check.ps1 仅用于开发环境回环核查。
+工程目录 direct。Windows 使用 PowerShell 7、.NET Framework 4.8、NuGet 缓存 QRCoder 1.8.1、Microsoft.Web.WebView2 1.0.4314.35 ，运行 windows/Build.ps1。随包保留依赖许可证。Android 需缓存 com.google.zxing:core:3.5.3，使用 JDK 17、Gradle 8.11.1、AGP 8.9.2、Kotlin 2.1.21、SDK 36、Build Tools 35.0.0。设置 JAVA_HOME、ANDROID_HOME 和 Gradle PATH。首次需在纯英文路径准备 Gradle 缓存，android/Build.ps1 离线构建 Release 并使用本机本项目独立密钥签名。密钥在 LocalAppData 的 ClearLinkDirect/signing 内，口令由 Windows 当前用户 DPAPI 保护。不要上传该目录。另一台电脑重新生成的签名不能覆盖现有 APK。checks/check.ps1 仅用于开发环境回环核查。
+
+## 交互参考与依赖
+
+参考 [TailRemote 的连接入口](https://github.com/LewisOrton/tailremote/blob/38c2dde9fd7676e7f7ddf83206569d984089899f/windows/panel/PanelActions.cpp) 和 [二维码面板](https://github.com/LewisOrton/tailremote/blob/38c2dde9fd7676e7f7ddf83206569d984089899f/windows/panel/PanelDraw.cpp)。清联独立实现扫码配对和设备卡片，未复制 TailRemote 源码，不兼容其二维码。Windows 随包提供 QRCoder 许可证。Android 使用 ZXing Core 3.5.3，许可证随 APK 存放在 assets/ZXing-LICENSE.txt。
+
+运行 checks/check.ps1 后，测试临时目录的 setup.png 是合成地址样例。以 JDK 17 运行 checks/ScanCheck.java，类路径中包含 Android 构建目录 build/tmp/kotlin-classes/release、Kotlin 标准库和 ZXing Core，参数为该图片路径。

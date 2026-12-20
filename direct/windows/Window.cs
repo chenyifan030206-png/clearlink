@@ -35,6 +35,8 @@ sealed class Window : Form {
         public string Label;
         public override string ToString(){return Label+"   "+IP;}
     }
+    readonly PictureBox scan=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Visible=false};
+    readonly Button quick=new Button();
     readonly PictureBox qr=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Visible=false};
     readonly Panel home=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
     readonly ComboBox lan=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
@@ -68,6 +70,12 @@ sealed class Window : Form {
     static readonly Color jade=Color.FromArgb(0,111,99);
     readonly Label address=new Label(),detail=new Label();
     readonly Button forget=new Button();
+    static Bitmap SetupImage(string mode,IPAddress ip,string pin){
+        var payload="CL15|"+mode+"|"+ip+"|"+pin;
+        using(var generator=new QRCoder.QRCodeGenerator())
+        using(var data=generator.CreateQrCode(payload,QRCoder.QRCodeGenerator.ECCLevel.M))
+        using(var image=new QRCoder.QRCode(data))return image.GetGraphic(7);
+    }
     static Bitmap Pattern(string fp){
         var colors=new[]{ink,jade,Color.FromArgb(236,154,58),Color.FromArgb(204,224,233)};
         var img=new Bitmap(144,144);
@@ -113,7 +121,7 @@ sealed class Window : Form {
     }
     void Pairing(bool show){
         foreach(Control item in code.Parent.Controls)
-            item.Visible=item==qr||item==approve||item==code?false:!show;
+            item.Visible=item==scan||item==qr||item==approve||item==code?false:!show;
         code.Visible=show;
     }
     Window(){
@@ -155,7 +163,14 @@ sealed class Window : Form {
         Put(left,fast,24,321,340,28,"高速画面与声音 · WebRTC");
         keep.CheckedChanged+=(o,e)=>{if(keep.Checked)fast.Checked=false;fast.Enabled=!RemoteMode&&!keep.Checked;};
 
-        Put(left,start,24,358,340,38,"");Style(start,"等待连接",340,jade);
+        Put(left,start,24,358,157,38,"");Style(start,"等待连接",157,ink);
+        Put(left,quick,190,358,174,38,"");Style(quick,"一键异地共享",174,jade);
+        quick.Click+=(o,e)=>{
+            if(current!=null||!hot)return;
+            if(!Session.Configured){status.Text="请先设置并保存访问密钥";localKey.Focus();return;}
+            bool requested=keep.Checked;
+            tail.Checked=true;keep.Checked=requested;Begin(true);
+        };
         Put(left,detail,24,404,350,54,"");
         detail.ForeColor=jade;
         Hint(right,70,"电脑地址");
@@ -172,9 +187,10 @@ sealed class Window : Form {
             eye.CheckedChanged+=(o,e)=>field.UseSystemPasswordChar=!eye.Checked;
             field.TextChanged+=(o,e)=>{if(field.TextLength==0)eye.Checked=false;};
         }
-        Put(right,new Label{ForeColor=Color.SlateGray},24,355,340,85,"首次连接只需确认图案，无需输入安全码。\n请勿向陌生人提供访问密钥。");
-        Put(right,code,16,56,358,78,"");code.TextAlign=ContentAlignment.MiddleCenter;code.BackColor=Color.White;
-        Put(right,qr,123,145,144,144,"");
+        Put(right,new Label{ForeColor=Color.SlateGray},24,355,340,85,"手机扫码可自动填写地址和连接方式。\n请勿向陌生人提供访问密钥。");
+        Put(right,code,16,12,358,72,"");code.TextAlign=ContentAlignment.MiddleCenter;code.BackColor=Color.White;
+        Put(right,scan,77,84,236,236,"");
+        Put(right,qr,139,327,112,112,"");
         Put(right,approve,24,312,340,38,"");Style(approve,"确认共享",340,jade);
         Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"局域网和 Tailscale 可保持被控，最多 4 小时  ·  Ctrl + Shift + F12 急停  ·  锁屏即停止");
         lan.SelectedIndexChanged+=(s,e)=>{
@@ -252,7 +268,7 @@ sealed class Window : Form {
         foreach(Lan item in lan.Items)if(Session.Private(item.IP)){lan.SelectedItem=item;break;}
         lan.Enabled=hot&&lan.Items.Count>0;
         start.Enabled=hot&&(tail.Checked||lan.Items.Count>0);
-        start.Text=tail.Checked&&lan.Items.Count==0?"检测 Tailscale 连接":"等待连接";
+        start.Text=tail.Checked&&lan.Items.Count==0?"检测网络":"等待连接";
         detail.Text=tail.Checked?(lan.Items.Count==0?"请安装并登录 Tailscale，再点检测。":"手机选「异地」，输入上方 100.x 地址。"):
             wan.Checked?"需已有可达路由，不能用此模式保持被控。":"手机请用 WLAN 地址，勿选 WSL。";
     }
@@ -327,9 +343,10 @@ sealed class Window : Form {
             compact=false;MinimumSize=new Size(890,680);Bounds=normal;
         }
         home.Visible=true;stop.Visible=mouse.Visible=approve.Visible=false;
-        localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=true;access.Clear();
+        quick.Enabled=localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=true;access.Clear();
         lan.Enabled=hot&&lan.Items.Count>0;start.Enabled=hot&&(lan.Items.Count>0||tail.Checked);dial.Enabled=target.Enabled=true;
         qr.Visible=false;
+        if(scan.Image!=null){scan.Image.Dispose();scan.Image=null;}
         if(qr.Image!=null){qr.Image.Dispose();qr.Image=null;}
         Pairing(false);code.Text="";if(!tail.Checked)detail.Text=Session.Configured?"手机请用 WLAN 地址，勿选 WSL。":"先保存本机密钥，才能接受连接。";status.Text=reason;
     }
@@ -361,7 +378,7 @@ sealed class Window : Form {
         standby=host&&keep.Checked&&!wan.Checked;
         keep.Enabled=fast.Enabled=false;
         var c=new Session(host){Remote=RemoteMode,Tail=tail.Checked,LocalTail=tail.Checked?network.IP:null,Tcp=RemoteMode||(host&&!fast.Checked),Secret=host?"":access.Text};current=c;code.Text="正在建立加密连接…";c.VerifyFirst=fp=>Verify(c,fp);Pairing(true);
-        localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=false;
+        quick.Enabled=localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=false;
         lan.Enabled=start.Enabled=dial.Enabled=target.Enabled=false;stop.Visible=true;
         status.Text="正在读取本机身份…";limit=DateTime.UtcNow.AddSeconds(100);
         try{
@@ -369,7 +386,9 @@ sealed class Window : Form {
             if(c!=current){cert.Dispose();return;}
             c.Certificate=cert;
             if(host){
-                code.Text="等待对方连接 "+network.IP+"\n首次连接时，请对方确认下方图案";
+                code.Text=network.IP+"  ·  "+(tail.Checked?"Tailscale":wan.Checked?"手动":"局域网")+"\n手机清联扫码，手动输入请核对底部图案";
+                scan.Image=SetupImage(tail.Checked?"T":wan.Checked?"W":"L",network.IP,Session.Short(Session.Fingerprint(cert.RawData)));
+                scan.Visible=true;
                 qr.Image=Pattern(Session.Short(Session.Fingerprint(cert.RawData)));
                 qr.Visible=true;
                 status.Text="正在绑定 "+network.IP;
@@ -380,7 +399,7 @@ sealed class Window : Form {
                 await Task.Run(()=>c.Dial(ip,key));
             }
             if(c!=current)return;
-            qr.Visible=false;sessionReady=true;
+            scan.Visible=qr.Visible=false;sessionReady=true;
             code.Text=host?"连接请求   "+c.Peer+"\n请确认来自你信任的设备":"正在连接 "+c.Peer+"\n等待对方批准共享";
             status.Text=host?(c.Known?"已配对 · 请确认本次共享":"密钥已验证 · 请确认对方身份"):"等待共享";
             approve.Text=standby?"允许此设备在共享期间反复连接":c.Known?"允许本次共享":"信任此设备并选择画面";approve.Visible=host;

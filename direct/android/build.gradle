@@ -9,10 +9,12 @@ android {
         applicationId 'cn.clearlink.direct'
         minSdk 29
         targetSdk 36
-        versionCode 14
-        versionName '1.4-direct'
+        versionCode 15
+        versionName '1.5-direct'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     sourceSets { main.assets.srcDirs = ['../shared'] }
     buildTypes { release { minifyEnabled false } }
 }
+
+dependencies { implementation 'com.google.zxing:core:3.5.3' }
