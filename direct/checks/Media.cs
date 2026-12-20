@@ -82,6 +82,13 @@ class Media : Form {
             await System.Threading.Tasks.Task.Delay(250);
             await b.ExecuteScriptAsync("mode(true);$('typing').value='中文';$('submit').click()");
             await System.Threading.Tasks.Task.Delay(250);
+            if(direct){
+                if(await a.ExecuteScriptAsync("park() && !allow && issued.size===0 && !live")!="true")throw new Exception();
+                await a.ExecuteScriptAsync("beginDirect()");
+                await System.Threading.Tasks.Task.Delay(800);
+                if(frames<=8||await a.ExecuteScriptAsync("live && !allow")!="true")throw new Exception();
+                Console.WriteLine("PASS resume frames without automatically granting control");
+            }
             await a.ExecuteScriptAsync("consent(false);consent(true)");
             await b.ExecuteScriptAsync("write('p 2 0 2000 2000|'+window.oldTicket)");
             await System.Threading.Tasks.Task.Delay(300);

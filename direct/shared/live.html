@@ -44,10 +44,17 @@ window.onpagehide=()=>end('已离开')
 let direct=false,waiting=false,remoteWidth=0,remoteHeight=0,lastFrame=0
 const source=document.createElement('video'), capture=document.createElement('canvas'), still=document.createElement('img')
 source.muted=true
+function park(){
+ const track=stream?.getVideoTracks()[0]
+ if(!direct||!isHost||closed||!track||track.readyState!=='live'||track.muted)return false
+ live=false;waiting=false;allow=false;issued.clear()
+ $('privacy').textContent='已暂停传输'
+ return true
+}
 function beginDirect(){
  if(closed||live)return
  dc.onopen()
- $('state').textContent='异地 · TLS'
+ $('state').textContent='直连 · TLS'
  if(isHost)nextFrame()
 }
 function nextFrame(){
@@ -63,7 +70,7 @@ function nextFrame(){
  waiting=true;lastFrame=performance.now();send('d:'+encoded)
 }
 function deliver(s){
- if(!direct||closed)return
+ if(!direct||closed||!live)return
  if(isHost&&s==='ack'){
   if(!waiting)return
   waiting=false

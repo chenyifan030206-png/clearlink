@@ -19,7 +19,9 @@ sealed class Session : IDisposable {
     public volatile bool Closed;
     public readonly bool Host;
     public string Peer, Device, Proof="", Secret="";
-    public bool Remote, Known;
+    public bool Remote, Known, Tcp;
+    public Action Listening,Accepted;
+    public string RequiredProof;
     public Func<string,bool> VerifyFirst;
     public static DateTime RetryAfter;
     static int failures;
@@ -116,6 +118,7 @@ sealed class Session : IDisposable {
             if(Closed)throw new ObjectDisposedException("session");
             Listener=new TcpListener(ip,Port);Listener.ExclusiveAddressUse=true;Listener.Start(2);
         }
+        if(Listening!=null)Listening();
         var sock=Listener.AcceptTcpClient();
         Listener.Stop();
         Attach(sock);
@@ -126,6 +129,7 @@ sealed class Session : IDisposable {
             if((addr.GetAddressBytes()[i]&m)!=(ip.GetAddressBytes()[i]&m))throw new IOException();
         }
         Peer=addr.ToString();
+        if(Accepted!=null)Accepted();
         tls=new SslStream(sock.GetStream(),false);
         tls.AuthenticateAsServer(Certificate,false,SslProtocols.Tls12,false);
         var nonce=new byte[32];
@@ -145,12 +149,15 @@ sealed class Session : IDisposable {
             Device=Short(Proof);
             var stored=Load("trust-"+Proof);
             Known=stored!=null&&Configured&&Encoding.ASCII.GetString(stored)==Fingerprint(Load("key"));
+            if(RequiredProof!=null&&(!Known||Proof!=RequiredProof)){
+                Send("denied");throw new AuthenticationException();
+            }
             if(!Known&&!Match(Encoding.UTF8.GetString(Convert.FromBase64String(p[3])))){
                 if(++failures>=3){RetryAfter=DateTime.UtcNow.AddSeconds(30);failures=0;}
                 Send("denied");throw new AuthenticationException();
             }
             failures=0;
-            Remote=Remote||p[4]=="wan";
+            Tcp=Remote||Tcp;
         }
         Socket.ReceiveTimeout=100000;
     }

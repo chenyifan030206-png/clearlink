@@ -158,7 +158,7 @@ class Main : Activity() {
         refresh()
         refreshHistory={refresh();local.isEnabled=true}
         localButton=local
-        label("两端选择相同模式。异地需要已有可达路径，离开应用将断开。",13,18)
+        label("同一 Wi-Fi 请填电脑 WLAN 地址，勿填 WSL 虚拟地址。异地需已有可达路径。",13,18)
     }
     private lateinit var localButton:RadioButton
     private var refreshHistory:()->Unit={}
@@ -174,7 +174,7 @@ class Main : Activity() {
         if((key.isEmpty()||pass.text.isNotEmpty())&&pass.text.toString().trim().length<6){
             status.text="访问密钥至少 6 位";return
         }
-        start.text="断开";address.isEnabled=false;status.text="正在验证电脑身份…"
+        start.text="断开";address.isEnabled=false;status.text="正在连接 $ip · TCP 47936…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val link=Link(ip,key,pass.text.toString(),wan.isChecked)
         pass.text.clear();pass.isEnabled=false;wan.isEnabled=false;localButton.isEnabled=false
@@ -213,12 +213,12 @@ class Main : Activity() {
                 if(session!==l)return
                 when{
                     message=="ready"->l.ui{
-                        if(l.remote){
+                        if(l.tcp){
                             w.evaluateJavascript("init(false,"+JSONObject.quote(l.ip)+",true)",null)
                             l.answer("direct2")
                         }else w.evaluateJavascript("init(false,"+JSONObject.quote(l.ip)+");remote("+JSONObject.quote(offer)+")",null)
                     }
-                    message.startsWith("d:")&&l.remote->l.forward(message)
+                    message.startsWith("d:")&&l.tcp->l.forward(message)
                     message.startsWith("sdp:")->l.answer(message)
                     message.startsWith("end:")->l.ui{stop(message.drop(4))}
                 }
@@ -231,6 +231,7 @@ class Main : Activity() {
     private fun hash(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02X".format(it)}
     private fun b64(b:ByteArray)=Base64.encodeToString(b,Base64.NO_WRAP)
     private inner class Link(val ip:String,var key:String,var secret:String,val remote:Boolean){
+        var tcp=false
         private val raw=Socket()
         private val closed=AtomicBoolean()
         private val answered=AtomicBoolean()
@@ -286,7 +287,7 @@ class Main : Activity() {
             return result.await(65,java.util.concurrent.TimeUnit.SECONDS)&&confirmed.get()&&!closed.get()
         }
         fun run(){
-            var phase=if(remote)"无法连接，请检查 TCP 47936、路由与电脑等待状态" else "无法连接，请核对同一网段、电脑防火墙和等待状态"
+            var phase=if(remote)"无法连接，请检查 TCP 47936、路由与电脑等待状态" else "未连到 $ip 端口 47936，请用电脑 WLAN 地址，检查同一 Wi-Fi、访客隔离和等待状态"
             try{
                 val trust=object:X509TrustManager{
                     override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
@@ -304,6 +305,7 @@ class Main : Activity() {
                 raw.tcpNoDelay=true;raw.soTimeout=12000
                 raw.connect(InetSocketAddress(InetAddress.getByName(ip),47936),8000)
                 phase="设备身份未确认，请检查设备与时间。身份变更时请先核实来源。"
+                ui{status.text="已连到电脑，正在核对身份…"}
                 val tls=ctx.socketFactory.createSocket(raw,ip,47936,true) as SSLSocket
                 tls.enabledProtocols=arrayOf("TLSv1.2");tls.startHandshake()
                 val input=DataInputStream(tls.inputStream);out=DataOutputStream(tls.outputStream)
@@ -333,7 +335,8 @@ class Main : Activity() {
                 tls.soTimeout=100000
                 val offer=read()
                 if(offer=="denied"){phase="密钥不正确或信任已撤销，请重新输入";return ui{stop(phase)}}
-                require(if(remote)offer=="direct2" else offer.startsWith("sdp:"))
+                tcp=offer=="direct2"
+                require(tcp||(!remote&&offer.startsWith("sdp:")))
                 memory.edit().putString("pin-"+ip,key).putString("last",ip).putBoolean("wan",remote).putBoolean("mode-"+ip,remote).apply()
                 ui{show(this,offer.drop(4))}
                 tls.soTimeout=15000
@@ -341,7 +344,7 @@ class Main : Activity() {
                 while(!closed.get()){
                     val msg=read()
                     if(msg=="ping")continue
-                    require(remote&&msg.startsWith("d:"))
+                    require(tcp&&msg.startsWith("d:"))
                     ui{view?.evaluateJavascript("deliver("+JSONObject.quote(msg.substring(2))+")",null)}
                 }
             }catch(e:Exception){ui{stop(phase)}}finally{close()}
