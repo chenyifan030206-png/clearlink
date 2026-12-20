@@ -1,0 +1,227 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>清联</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1829;color:#eaf2ff;font:15px system-ui,"Microsoft YaHei";height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+header,footer{display:flex;align-items:center;gap:8px;padding:9px 12px;flex-wrap:wrap;background:#15263e}b{color:#5eead4}button,select{padding:9px 13px;border-radius:8px;background:#284461;color:white;border:0;font:inherit}button:disabled{opacity:.4}button:active{background:#0b9489}
+#pick{background:#087568}#end{margin-left:auto;background:#982940}
+main{flex:1;position:relative;min-height:0;overflow:hidden;touch-action:none;display:grid;place-items:center}
+video{position:absolute;width:100%;height:100%;object-fit:contain;touch-action:none}
+#message{padding:24px;line-height:1.8;max-width:600px;pointer-events:none;z-index:1;white-space:pre-wrap}
+#metrics{font-size:12px;color:#c6dbf4}#privacy{color:#fcbca6} [hidden]{display:none!important}
+@media(max-height:500px){header,footer{padding:4px 8px;font-size:12px}button,select{padding:5px 8px}}
+</style>
+<header><b>清联 · 直连</b><span id="state">等待授权</span><button id="end">断开</button></header>
+<main id="stage"><video muted playsinline autoplay></video><div id="message">等待本机确认</div></main>
+<footer><button id="pick" hidden>选择共享画面</button><button id="sound">静音</button><select id="quality" aria-label="画质"><option value="0">流畅 540p30</option><option value="1" selected>均衡 720p30</option><option value="2">清晰 1080p30</option><option value="3">高帧 1080p60</option></select>
+<button id="zoom" hidden>放大</button><button id="right" hidden>右键</button><span id="privacy">只读</span><span id="metrics"></span></footer>
+<script>
+'use strict'
+const $=s=>document.getElementById(s), video=document.querySelector('video')
+const send=s=>window.chrome?.webview ? chrome.webview.postMessage(s) : Direct.post(s)
+const pc=new RTCPeerConnection({iceServers:[],iceCandidatePoolSize:0,bundlePolicy:'max-bundle'})
+let audioRequested=false, incomingMedia=new MediaStream()
+let isHost,remoteIP,stream,tx,dc,live=false,closed=false,allow=false,seq=0,profile=1,desired=1000000,good=0,bad=0
+const levels=[[960,540,30,1700000],[1280,720,30,4000000],[1920,1080,30,7200000],[1920,1080,60,12000000]]
+function end(reason){
+ if(closed)return
+ closed=true;live=false;allow=false
+ stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;pc.close()
+ $('message').textContent=reason;$('state').textContent='已结束';send('end:'+reason)
+}
+$('end').onclick=()=>end('已断开')
+window.onpagehide=()=>end('已离开')
+function init(host,ip){
+ isHost=host;remoteIP=ip
+ $('sound').textContent=host?'不共享声音':'等待声音'
+ $('sound').disabled=!host
+ $('pick').hidden=!host;$('right').hidden=host;$('zoom').hidden=host
+ $('message').textContent=host?'已核对控制端。请在下方选择共享对象。\n单窗口始终只读，整屏鼠标控制须另行确认。':'已建立加密信令，等待对方选择共享画面。'
+ $('state').textContent='等待共享'
+ if(host) wire(pc.createDataChannel('clearlink-1',{ordered:true}))
+ else pc.ondatachannel=e=>wire(e.channel)
+}
+function write(s){if(dc?.readyState==='open'&&dc.bufferedAmount<16384)dc.send(s)}
+let ticket='',issued=new Map()
+function renew(){
+ if(!live||!isHost||!allow)return
+ const now=performance.now()
+ for(const [key,time] of issued)if(now-time>650)issued.delete(key)
+ const id=Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-')
+ issued.set(id,now);write('grant '+id)
+}
+setInterval(renew,220)
+function consent(on){
+ if(!live)return
+ allow=on;$('privacy').textContent=on?'允许鼠标':'只读';issued.clear();if(on)renew();else write('pause')
+}
+function wire(channel){
+ dc=channel
+ dc.onclose=()=>end('控制通道关闭')
+ dc.onopen=()=>{live=true;$('state').textContent='已连接';send(isHost&&stream?.getAudioTracks().some(t=>t.readyState==='live')?'connected-audio':'connected');if(isHost)apply();else write('q'+profile)}
+ dc.onmessage=e=>{
+  let s=e.data
+  if(typeof s!=='string'||s.length>100)return end('无效消息')
+  if(isHost){
+   if(/^q[0-3]$/.test(s)){select(+s[1]);return}
+   const parts=s.split('|')
+   if(!allow||parts.length!==2||!issued.has(parts[1])||performance.now()-issued.get(parts[1])>650)return
+   s=parts[0]
+   if(allow && /^p [1-9][0-9]{0,9} [0123] [0-9]{1,5} [0-9]{1,5}$/.test(s))send(s)
+  }else if(s.startsWith('grant ')||s==='pause'){allow=s!=='pause';ticket=s.slice(6);$('privacy').textContent=allow?'可点按 · 滑动滚动 · 长按右键':'只读'}
+  else if(s==='mute'){video.muted=true;$('sound').disabled=true;$('sound').textContent='声音已停止'}
+  else if(/^q[0-3]$/.test(s))$('quality').value=s[1]
+ }
+}
+// Only forward local host UDP candidates, with the address removed. Reconstruct
+// the numerical address exclusively from the authenticated TCP socket peer.
+function clean(sdp,incoming){
+ let n=0
+ const lines=sdp.split(/\r?\n/).filter(Boolean).map(l=>{
+  if(!l.startsWith('a=candidate:')){
+   if(/^\s*a\s*=\s*(candidate|remote-candidates)\s*:/i.test(l))throw Error('地址格式无效')
+   return l
+  }
+  const parts=l.split(' ')
+  if(!/^a=candidate:[A-Za-z0-9+\/]{1,32}$/.test(parts[0])||!/^\d{1,10}$/.test(parts[3]))throw Error('地址格式无效')
+  if(parts[1]!=='1'||parts[2].toLowerCase()!=='udp'||parts[6]!=='typ'||parts[7]!=='host')return ''
+  if(!/^\d{1,5}$/.test(parts[5])||+parts[5]<1024||+parts[5]>65535||++n>32)throw Error('候选无效')
+  if(incoming && parts[4]!=='0.0.0.0')throw Error('目的地址不符')
+  if(!incoming && parts[4].includes(':'))return ''
+  parts[4]=incoming?remoteIP:'0.0.0.0'
+  return parts.slice(0,8).join(' ')
+ }).filter(Boolean)
+ if(!lines.some(l=>l.startsWith('a=candidate:'))||!lines.some(l=>/^a=fingerprint:sha-256 /i.test(l)))throw Error('没有可用的本地主机候选或证书')
+ return lines.join('\r\n')+'\r\n'
+}
+async function local(desc){
+ await pc.setLocalDescription(desc)
+ for(let i=0;i<100&&pc.iceGatheringState!=='complete';i++)await new Promise(r=>setTimeout(r,50))
+ if(pc.iceGatheringState!=='complete')throw Error('收集地址超时')
+ send('sdp:'+clean(pc.localDescription.sdp,false))
+ setTimeout(()=>{if(!live)end('UDP 直连失败，请检查网络隔离与防火墙')},18000)
+}
+async function remote(sdp){
+ try{
+  if(pc.remoteDescription||sdp.length>65536||/\0|\r(?!\n)|^[ \t]+a=candidate:|^a=remote-candidates:/im.test(sdp))throw Error('信令无效')
+  await pc.setRemoteDescription({type:isHost?'answer':'offer',sdp:clean(sdp,true)})
+  if(!isHost)await local(await pc.createAnswer())
+ }catch(e){end('协商失败 · '+e.name)}
+}
+pc.onconnectionstatechange=()=>{
+ if(['failed','closed','disconnected'].includes(pc.connectionState))end('直连中断')
+}
+$('sound').onclick=()=>{
+ if(isHost){
+  if(stream){
+   stream.getAudioTracks().forEach(t=>t.stop())
+   $('sound').textContent='声音已停止';$('sound').disabled=true;write('mute')
+  }else{
+   if(!audioRequested&&!confirm('只有选择整屏并在系统选择器中允许声音时才会共享，可能包含其他应用的通知和通话。继续吗？'))return
+   audioRequested=!audioRequested
+   $('sound').textContent=audioRequested?'请求整屏声音':'不共享声音'
+  }
+ }else{
+  video.muted=!video.muted;$('sound').textContent=video.muted?'打开声音':'静音'
+  video.play().catch(()=>{video.muted=true})
+ }
+}
+pc.ontrack=e=>{
+ if(isHost||!['audio','video'].includes(e.track.kind)||incomingMedia.getTracks().some(t=>t.kind===e.track.kind))return end('媒体类型错误')
+ incomingMedia.addTrack(e.track)
+ if(e.track.kind==='audio'){$('sound').disabled=false;$('sound').textContent='打开声音';return}
+ video.srcObject=incomingMedia;video.onplaying=()=>{$('message').textContent=''}
+ video.play().catch(()=>end('无法开始播放'))
+}
+$('pick').onclick=async()=>{
+ $('pick').disabled=true
+ try{
+  const [w,h,f]=levels[profile]
+  stream=await navigator.mediaDevices.getDisplayMedia({video:{width:{max:1920},height:{max:1080},frameRate:{max:60}},audio:audioRequested,surfaceSwitching:'exclude'})
+  if(closed){stream.getTracks().forEach(t=>t.stop());return}
+  const t=stream.getVideoTracks()[0]
+  t.onended=()=>end('本机停止共享')
+  t.onmute=()=>end('画面已暂停')
+  const scope=t.getSettings().displaySurface
+  const audio=stream.getAudioTracks()
+  if(audioRequested&&scope==='monitor'&&audio.length===1){
+   pc.addTransceiver(audio[0],{direction:'sendonly'});$('sound').textContent='停止声音'
+  }else{
+   audio.forEach(t=>t.stop());$('sound').disabled=true;$('sound').textContent='无共享声音'
+  }
+  send(scope==='monitor'?'screen':'window')
+  t.contentHint='detail'
+  tx=pc.addTransceiver(t,{direction:'sendonly',sendEncodings:[{maxBitrate:desired,maxFramerate:f}]}).sender
+  $('message').textContent='正在共享'+(scope==='monitor'?'整屏':'窗口（只读）')+'。\n点击断开或按 Ctrl + Shift + F12 立即停止。'
+  await local(await pc.createOffer())
+ }catch(e){end('共享未开始 · '+e.name)}
+}
+let setting=false
+async function apply(){
+ if(!tx||setting||closed)return
+ setting=true
+ try{
+  let p=tx.getParameters(),[w,h,f]=levels[profile],s=tx.track.getSettings()
+  if(!p.encodings?.length)return
+  Object.assign(p.encodings[0],{maxBitrate:desired,maxFramerate:f,scaleResolutionDownBy:Math.max(1,(s.width||w)/w,(s.height||h)/h)})
+  await tx.setParameters(p)
+ }catch(e){$('quality').title='当前编码器不支持动态调整'}finally{setting=false}
+}
+function select(n){
+ profile=n;$('quality').value=n;desired=Math.min(desired,levels[n][3]);good=bad=0
+ if(isHost){apply();write('q'+n)}else write('q'+n)
+}
+$('quality').onchange=()=>select(+$('quality').value)
+let old,low=Infinity
+setInterval(async()=>{
+ if(!live||closed)return
+ const stats=await pc.getStats()
+ let rtt,loss,v
+ stats.forEach(r=>{
+  if(r.type==='candidate-pair'&&r.nominated&&r.state==='succeeded'&&r.currentRoundTripTime!=null)rtt=Math.round(r.currentRoundTripTime*1000)
+  if(r.type==='remote-inbound-rtp'&&r.kind==='video')loss=r.fractionLost
+  if(r.type===(isHost?'outbound-rtp':'inbound-rtp')&&r.kind==='video')v=r
+ })
+ if(!v)return
+ let bytes=isHost?v.bytesSent:v.bytesReceived,rate=old?Math.round((bytes-old.bytes)*8/(v.timestamp-old.time)):0
+ old={bytes,time:v.timestamp}
+ $('metrics').textContent=(v.frameWidth||'–')+'×'+(v.frameHeight||'–')+' · '+(v.framesPerSecond??'–')+' fps · '+rate+' kb/s · RTT '+(rtt??'–')+' ms'
+ if(!isHost)return
+ const cap=levels[profile][3]
+ if(rtt!=null)low=Math.min(low,rtt)
+ if(!(loss>=0&&loss<=1)||rtt==null){good=bad=0;return}
+ if(loss>.03||rtt-low>25){good=0;if(++bad>=2){desired=Math.max(300000,Math.floor(desired*.8));bad=0;apply()}}
+ else {bad=0;if(loss<.01&&rtt-low<10){if(++good>=10){desired=Math.min(cap,Math.round(desired*1.08));good=0;apply()}}else good=0}
+},500)
+let start,right=false,scale=1,dx=0,dy=0,pan=false
+function transform(){
+ let box=$('stage').getBoundingClientRect()
+ let mx=(scale-1)*box.width/2,my=(scale-1)*box.height/2
+ dx=Math.min(mx,Math.max(-mx,dx));dy=Math.min(my,Math.max(-my,dy))
+ video.style.transform='translate('+dx+'px,'+dy+'px) scale('+scale+')'
+ $('zoom').textContent=scale===1?'放大':pan?'移动中 · 点按锁定':'还原'
+}
+$('zoom').onclick=()=>{
+ if(scale===1){scale=2;pan=true}else if(pan)pan=false;else scale=1
+ transform()
+}
+window.addEventListener('resize',transform)
+$('right').onclick=()=>{right=!right;$('right').textContent=right?'取消右键':'右键'}
+function point(e){
+ let box=video.getBoundingClientRect(),w=video.videoWidth,h=video.videoHeight
+ if(!w||!h)return null
+ let k=Math.min(box.width/w,box.height/h)
+ let x=(e.clientX-box.left-(box.width-w*k)/2)/(w*k),y=(e.clientY-box.top-(box.height-h*k)/2)/(h*k)
+ return x>=0&&x<1&&y>=0&&y<1?[Math.round(x*10000),Math.round(y*10000)]:null
+}
+function input(type,p){if(allow&&p&&!isHost)write('p '+(++seq)+' '+type+' '+p.join(' ')+'|'+ticket)}
+video.onpointerdown=e=>{if(!e.isPrimary){start=null;return}video.setPointerCapture(e.pointerId);start={p:point(e),x:e.clientX,y:e.clientY,t:Date.now(),scroll:false}}
+video.onpointermove=e=>{
+ if(start&&pan){dx+=e.clientX-start.x;dy+=e.clientY-start.y;start.x=e.clientX;start.y=e.clientY;transform();return}
+ if(start&&Math.abs(e.clientY-start.y)>28){input(e.clientY>start.y?2:3,start.p);start.scroll=true;start.y=e.clientY}}
+video.onpointerup=e=>{if(start&&!pan&&!start.scroll&&Math.abs(start.x-e.clientX)<16)input(right||e.button===2||Date.now()-start.t>520?1:0,start.p);start=null;right=false;$('right').textContent='右键'}
+video.onpointercancel=()=>start=null
+video.oncontextmenu=e=>e.preventDefault()
+video.onwheel=e=>input(e.deltaY<0?2:3,point(e))
+send('ready')
+</script></html>
