@@ -8,12 +8,17 @@ using Microsoft.Web.WebView2.WinForms;
 namespace ClearLink {
 class Media : Form {
     WebView2 a=new WebView2(),b=new WebView2();
-    int ready=0,received=0;
+    int ready=0,received=0,frames=0;
+    bool direct=Environment.GetEnvironmentVariable("CL_NETWORK_TEST")=="direct";
+    int typed=0;
     readonly Session server=new Session(true),client=new Session(false);
     void Connect(){
         server.Certificate=Session.Issue();client.Certificate=Session.Issue();
         var listener=System.Threading.Tasks.Task.Run(()=>server.Listen(System.Net.IPAddress.Loopback,System.Net.IPAddress.Parse("255.0.0.0")));
         System.Threading.Thread.Sleep(250);
+        Session.Root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Session.SetKey("only-local-fixture");
+        client.Secret="only-local-fixture";
         client.Dial(System.Net.IPAddress.Loopback,Session.Short(Session.Fingerprint(server.Certificate.RawData)));
         listener.GetAwaiter().GetResult();
         if(server.Device!=client.Device)throw new Exception();
@@ -39,12 +44,24 @@ class Media : Form {
     }
     async void OnMessage(WebView2 w,CoreWebView2WebMessageReceivedEventArgs args){
         var msg=args.TryGetWebMessageAsString();
+        if(msg.StartsWith("d:")){
+            var from=w==a?server:client;
+            from.Send(msg);
+            string raw=(w==a?client:server).Read();
+            await (w==a?b:a).ExecuteScriptAsync("deliver("+new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(raw.Substring(2))+")");
+            if(msg=="d:ack"&&++frames==8)msg="frames:8";else return;
+        }
         Console.WriteLine((w==a?"A ":"B ")+args.Source+" "+(msg.StartsWith("sdp:")?"sdp":msg));
         if(msg=="ready" && ++ready==2){
             string ip=System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
               .Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up)
               .SelectMany(n=>n.GetIPProperties().UnicastAddresses)
               .Select(u=>u.Address).First(i=>i.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork&&Session.Private(i)).ToString();
+            if(direct){
+                await b.ExecuteScriptAsync("init(false,'127.0.0.1',true)");
+                await a.ExecuteScriptAsync("init(true,'127.0.0.1',true);let cv=document.createElement('canvas');cv.width=480;cv.height=270;let ctx=cv.getContext('2d');setInterval(()=>{ctx.fillStyle='green';ctx.fillRect(Date.now()/8%400,0,20,100)},50);stream=cv.captureStream(20);source.srcObject=stream;source.play().then(beginDirect)");
+                return;
+            }
             await b.ExecuteScriptAsync("init(false,'"+ip+"');video.addEventListener('playing',()=>setTimeout(()=>send('frames:'+video.getVideoPlaybackQuality().totalVideoFrames),1500))");
             await a.ExecuteScriptAsync("init(true,'"+ip+"');send('capture API '+typeof navigator.mediaDevices.getDisplayMedia);let cv=document.createElement('canvas');cv.width=640;cv.height=360;let ctx=cv.getContext('2d');setInterval(()=>{ctx.fillStyle='blue';ctx.fillRect(0,0,640,360);ctx.fillStyle='red';ctx.fillRect(Date.now()/8%600,0,20,100)},40);stream=cv.captureStream(25);tx=pc.addTransceiver(stream.getVideoTracks()[0],{direction:'sendonly',sendEncodings:[{maxBitrate:1000000}]}).sender;pc.createOffer().then(local).catch(e=>send('err '+e.name+' '+e.message))");
         }else if(msg.StartsWith("sdp:")){
@@ -63,12 +80,17 @@ class Media : Form {
             await System.Threading.Tasks.Task.Delay(400);
             await b.ExecuteScriptAsync("window.oldTicket=ticket;input(0,[5000,5000])");
             await System.Threading.Tasks.Task.Delay(250);
+            await b.ExecuteScriptAsync("mode(true);$('typing').value='中文';$('submit').click()");
+            await System.Threading.Tasks.Task.Delay(250);
             await a.ExecuteScriptAsync("consent(false);consent(true)");
             await b.ExecuteScriptAsync("write('p 2 0 2000 2000|'+window.oldTicket)");
             await System.Threading.Tasks.Task.Delay(300);
-            if(received!=1)throw new Exception();
+            if(received!=1||typed!=1)throw new Exception();
             Console.WriteLine("PASS encrypted media and simulated input grant epoch, no OS input");
             Close();
+        }else if(msg.StartsWith("t ")){
+            if(msg!="t 2 5Lit5paH")throw new Exception();
+            typed++;
         }else if(msg.StartsWith("p ")){
             if(msg!="p 1 0 5000 5000")throw new Exception();
             received++;

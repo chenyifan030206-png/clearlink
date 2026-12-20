@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>清联</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0e1829;color:#eaf2ff;font:15px system-ui,"Microsoft YaHei";height:100dvh;display:flex;flex-direction:column;overflow:hidden}
@@ -10,9 +10,19 @@ video{position:absolute;width:100%;height:100%;object-fit:contain;touch-action:n
 #message{padding:24px;line-height:1.8;max-width:600px;pointer-events:none;z-index:1;white-space:pre-wrap}
 #metrics{font-size:12px;color:#c6dbf4}#privacy{color:#fcbca6} [hidden]{display:none!important}
 @media(max-height:500px){header,footer{padding:4px 8px;font-size:12px}button,select{padding:5px 8px}}
+#tools,#editor,#buttons{display:flex;gap:6px;padding:7px 10px;align-items:center;background:#19324a}
+#tools button,#buttons button{flex:1;white-space:nowrap;padding:10px 5px}
+#tools button.selected,#submit{background:#007d72}
+#typing{font:16px system-ui;min-width:0;flex:1;padding:10px;border:0;border-radius:8px}
+#cursor{position:absolute;pointer-events:none;z-index:2;filter:drop-shadow(1px 1px 2px black);width:18px;height:23px;background:#38ffce;clip-path:polygon(0 0,100% 65%,52% 68%,28% 100%)}
+footer{font-size:12px;padding:5px 10px}#privacy{color:#8ff3d2}button,select{touch-action:manipulation}
+@media(max-height:500px){#tools,#buttons{padding:3px}#tools button,#buttons button{padding:5px}#metrics{display:none}}
 </style>
 <header><b>清联 · 直连</b><span id="state">等待授权</span><button id="end">断开</button></header>
-<main id="stage"><video muted playsinline autoplay></video><div id="message">等待本机确认</div></main>
+<main id="stage"><video muted playsinline autoplay></video><div id="message">等待本机确认</div><i id="cursor" hidden></i></main>
+<div id="editor" hidden><input id="typing" type="text" autocomplete="off" maxlength="128" placeholder="先点电脑输入框，再输入文字"><button id="submit">发送文字</button></div>
+<div id="buttons" hidden><button id="left">左键</button><button id="middle">中键</button><button id="up">滚 ↑</button><button id="down">滚 ↓</button><button id="secondary">右键</button></div>
+<div id="tools" hidden><button id="touch" class="selected">触屏</button><button id="pad">虚拟鼠标</button><button id="keyboard">键盘</button></div>
 <footer><button id="pick" hidden>选择共享画面</button><button id="sound">静音</button><select id="quality" aria-label="画质"><option value="0">流畅 540p30</option><option value="1" selected>均衡 720p30</option><option value="2">清晰 1080p30</option><option value="3">高帧 1080p60</option></select>
 <button id="zoom" hidden>放大</button><button id="right" hidden>右键</button><span id="privacy">只读</span><span id="metrics"></span></footer>
 <script>
@@ -31,14 +41,67 @@ function end(reason){
 }
 $('end').onclick=()=>end('已断开')
 window.onpagehide=()=>end('已离开')
-function init(host,ip){
- isHost=host;remoteIP=ip
+let direct=false,waiting=false,remoteWidth=0,remoteHeight=0,lastFrame=0
+const source=document.createElement('video'), capture=document.createElement('canvas'), still=document.createElement('img')
+source.muted=true
+function beginDirect(){
+ if(closed||live)return
+ dc.onopen()
+ $('state').textContent='异地 · TLS'
+ if(isHost)nextFrame()
+}
+function nextFrame(){
+ if(!live||waiting||!isHost||!direct)return
+ if(source.readyState<2||!source.videoWidth){setTimeout(nextFrame,80);return}
+ const w=source.videoWidth,h=source.videoHeight
+ let factor=Math.min(1,levels[profile][0]/w,levels[profile][1]/h,1600/w)
+ capture.width=Math.max(1,Math.round(w*factor));capture.height=Math.max(1,Math.round(h*factor))
+ capture.getContext('2d',{alpha:false}).drawImage(source,0,0,capture.width,capture.height)
+ let encoded=capture.toDataURL('image/jpeg',[.45,.57,.72,.72][profile])
+ if(encoded.length>1400000)encoded=capture.toDataURL('image/jpeg',.32)
+ if(encoded.length>1400000)return end('图像超限，请重新连接并降低画质')
+ waiting=true;lastFrame=performance.now();send('d:'+encoded)
+}
+function deliver(s){
+ if(!direct||closed)return
+ if(isHost&&s==='ack'){
+  if(!waiting)return
+  waiting=false
+  const ms=performance.now()-lastFrame
+  $('metrics').textContent=capture.width+'×'+capture.height+' · 帧确认 '+Math.round(ms)+' ms'
+  setTimeout(nextFrame,Math.max(0,65-ms));return
+ }
+ if(!isHost&&s.startsWith('data:image/jpeg;base64,')){
+  still.onload=()=>{
+   remoteWidth=still.naturalWidth;remoteHeight=still.naturalHeight
+   $('message').textContent='';showCursor()
+   const now=performance.now()
+   $('metrics').textContent=remoteWidth+'×'+remoteHeight+' · '+(lastFrame?Math.round(1000/(now-lastFrame)):'–')+' fps'
+   lastFrame=now;send('d:ack')
+  }
+  still.onerror=()=>end('画面解码失败')
+  still.src=s;return
+ }
+ dc.onmessage({data:s})
+}
+function init(host,ip,viaTcp=false){
+ direct=viaTcp
+ isHost=host;remoteIP=ip;$('tools').hidden=host
  $('sound').textContent=host?'不共享声音':'等待声音'
  $('sound').disabled=!host
  $('pick').hidden=!host;$('right').hidden=host;$('zoom').hidden=host
  $('message').textContent=host?'已核对控制端。请在下方选择共享对象。\n单窗口始终只读，整屏鼠标控制须另行确认。':'已建立加密信令，等待对方选择共享画面。'
  $('state').textContent='等待共享'
- if(host) wire(pc.createDataChannel('clearlink-1',{ordered:true}))
+ if(direct){
+  $('sound').hidden=true
+  $('quality').options.length=3
+  ;['流畅 540p','均衡 720p','清晰 900p'].forEach((v,i)=>$('quality').options[i].text=v)
+  wire({readyState:'open',bufferedAmount:0,send:s=>send('d:'+s)})
+  if(!host){
+   still.style.cssText='position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none'
+   video.before(still);video.style.opacity='0';beginDirect()
+  }
+ }else if(host) wire(pc.createDataChannel('clearlink-1',{ordered:true}))
  else pc.ondatachannel=e=>wire(e.channel)
 }
 function write(s){if(dc?.readyState==='open'&&dc.bufferedAmount<16384)dc.send(s)}
@@ -58,17 +121,18 @@ function consent(on){
 function wire(channel){
  dc=channel
  dc.onclose=()=>end('控制通道关闭')
- dc.onopen=()=>{live=true;$('state').textContent='已连接';send(isHost&&stream?.getAudioTracks().some(t=>t.readyState==='live')?'connected-audio':'connected');if(isHost)apply();else write('q'+profile)}
+ dc.onopen=()=>{live=true;$('state').textContent='已连接';send(isHost&&stream?.getAudioTracks().some(t=>t.readyState==='live')?'connected-audio':'connected');if(isHost)apply();else if(!direct)write('q'+profile)}
  dc.onmessage=e=>{
   let s=e.data
-  if(typeof s!=='string'||s.length>100)return end('无效消息')
+  if(typeof s!=='string'||s.length>1024)return end('无效消息')
   if(isHost){
    if(/^q[0-3]$/.test(s)){select(+s[1]);return}
    const parts=s.split('|')
    if(!allow||parts.length!==2||!issued.has(parts[1])||performance.now()-issued.get(parts[1])>650)return
    s=parts[0]
-   if(allow && /^p [1-9][0-9]{0,9} [0123] [0-9]{1,5} [0-9]{1,5}$/.test(s))send(s)
-  }else if(s.startsWith('grant ')||s==='pause'){allow=s!=='pause';ticket=s.slice(6);$('privacy').textContent=allow?'可点按 · 滑动滚动 · 长按右键':'只读'}
+   if(/^t [1-9][0-9]{0,9} [A-Za-z0-9+/=]{1,684}$/.test(s))send(s)
+   if(allow && /^p [1-9][0-9]{0,9} [012345] [0-9]{1,5} [0-9]{1,5}$/.test(s))send(s)
+  }else if(s.startsWith('grant ')||s==='pause'){allow=s!=='pause';ticket=s.slice(6);$('privacy').textContent=allow?'可操作':'只读 · 需电脑允许操作';if(!allow)hideEditor()}
   else if(s==='mute'){video.muted=true;$('sound').disabled=true;$('sound').textContent='声音已停止'}
   else if(/^q[0-3]$/.test(s))$('quality').value=s[1]
  }
@@ -150,6 +214,9 @@ $('pick').onclick=async()=>{
    audio.forEach(t=>t.stop());$('sound').disabled=true;$('sound').textContent='无共享声音'
   }
   send(scope==='monitor'?'screen':'window')
+  if(direct){
+   source.srcObject=stream;await source.play();send('direct2');return
+  }
   t.contentHint='detail'
   tx=pc.addTransceiver(t,{direction:'sendonly',sendEncodings:[{maxBitrate:desired,maxFramerate:f}]}).sender
   $('message').textContent='正在共享'+(scope==='monitor'?'整屏':'窗口（只读）')+'。\n点击断开或按 Ctrl + Shift + F12 立即停止。'
@@ -174,7 +241,7 @@ function select(n){
 $('quality').onchange=()=>select(+$('quality').value)
 let old,low=Infinity
 setInterval(async()=>{
- if(!live||closed)return
+ if(!live||closed||direct)return
  const stats=await pc.getStats()
  let rtt,loss,v
  stats.forEach(r=>{
@@ -199,6 +266,7 @@ function transform(){
  let mx=(scale-1)*box.width/2,my=(scale-1)*box.height/2
  dx=Math.min(mx,Math.max(-mx,dx));dy=Math.min(my,Math.max(-my,dy))
  video.style.transform='translate('+dx+'px,'+dy+'px) scale('+scale+')'
+ if(direct)still.style.transform=video.style.transform
  $('zoom').textContent=scale===1?'放大':pan?'移动中 · 点按锁定':'还原'
 }
 $('zoom').onclick=()=>{
@@ -208,18 +276,60 @@ $('zoom').onclick=()=>{
 window.addEventListener('resize',transform)
 $('right').onclick=()=>{right=!right;$('right').textContent=right?'取消右键':'右键'}
 function point(e){
- let box=video.getBoundingClientRect(),w=video.videoWidth,h=video.videoHeight
+ let box=video.getBoundingClientRect(),w=(remoteWidth||video.videoWidth),h=(remoteHeight||video.videoHeight)
  if(!w||!h)return null
  let k=Math.min(box.width/w,box.height/h)
  let x=(e.clientX-box.left-(box.width-w*k)/2)/(w*k),y=(e.clientY-box.top-(box.height-h*k)/2)/(h*k)
  return x>=0&&x<1&&y>=0&&y<1?[Math.round(x*10000),Math.round(y*10000)]:null
 }
 function input(type,p){if(allow&&p&&!isHost)write('p '+(++seq)+' '+type+' '+p.join(' ')+'|'+ticket)}
+let pad=false,pos=[5000,5000],lastMove=0
+function showCursor(){
+ const box=video.getBoundingClientRect(),base=$('stage').getBoundingClientRect(),w=(remoteWidth||video.videoWidth),h=(remoteHeight||video.videoHeight)
+ if(!w||!h)return
+ const factor=Math.min(box.width/w,box.height/h)
+ $('cursor').style.left=box.left-base.left+box.width/2+(pos[0]/10000-.5)*w*factor+'px'
+ $('cursor').style.top=box.top-base.top+box.height/2+(pos[1]/10000-.5)*h*factor+'px'
+}
+new ResizeObserver(showCursor).observe(video)
+video.addEventListener('resize',showCursor)
+function mode(value){
+ pad=value;start=null;scale=1;pan=false;transform()
+ $('buttons').hidden=$('cursor').hidden=!pad
+ $('right').hidden=$('zoom').hidden=pad
+ $('pad').classList.toggle('selected',pad);$('touch').classList.toggle('selected',!pad)
+ showCursor()
+}
+$('touch').onclick=()=>mode(false);$('pad').onclick=()=>mode(true)
+for(const [name,type] of Object.entries({left:0,secondary:1,middle:5,up:2,down:3}))$(name).onclick=()=>input(type,pos)
+function hideEditor(){$('typing').value='';$('typing').blur();$('editor').hidden=true}
+$('keyboard').onclick=()=>{
+ if(!allow){$('privacy').textContent='请先在电脑端允许操作';return}
+ if(!$('editor').hidden)return hideEditor()
+ $('editor').hidden=false;$('typing').focus()
+}
+$('submit').onclick=()=>{
+ const value=$('typing').value
+ if(!value||!allow||/[\x00-\x1f\x7f]/.test(value))return
+ const encoded=btoa(String.fromCharCode(...new TextEncoder().encode(value)))
+ write('t '+(++seq)+' '+encoded+'|'+ticket);$('typing').value='';$('typing').focus()
+}
 video.onpointerdown=e=>{if(!e.isPrimary){start=null;return}video.setPointerCapture(e.pointerId);start={p:point(e),x:e.clientX,y:e.clientY,t:Date.now(),scroll:false}}
 video.onpointermove=e=>{
+ if(start&&pad){
+  const x=e.clientX-start.x,y=e.clientY-start.y
+  if(!start.scroll&&Math.hypot(x,y)<4)return
+  start.scroll=true;start.x=e.clientX;start.y=e.clientY
+  const b=video.getBoundingClientRect(),f=Math.min(b.width/(remoteWidth||video.videoWidth),b.height/(remoteHeight||video.videoHeight))
+  if(!(remoteWidth||video.videoWidth)||!f)return
+  pos=[x,y].map((v,i)=>Math.round(Math.max(0,Math.min(10000,pos[i]+v*13500/(f*(i?(remoteHeight||video.videoHeight):(remoteWidth||video.videoWidth)))))))
+  showCursor()
+  if(performance.now()-lastMove>40){input(4,pos);lastMove=performance.now()}
+  return
+ }
  if(start&&pan){dx+=e.clientX-start.x;dy+=e.clientY-start.y;start.x=e.clientX;start.y=e.clientY;transform();return}
  if(start&&Math.abs(e.clientY-start.y)>28){input(e.clientY>start.y?2:3,start.p);start.scroll=true;start.y=e.clientY}}
-video.onpointerup=e=>{if(start&&!pan&&!start.scroll&&Math.abs(start.x-e.clientX)<16)input(right||e.button===2||Date.now()-start.t>520?1:0,start.p);start=null;right=false;$('right').textContent='右键'}
+video.onpointerup=e=>{if(start&&!pan&&!start.scroll&&Math.abs(start.x-e.clientX)<16)input(right||e.button===2||Date.now()-start.t>520?1:0,pad?pos:start.p);start=null;right=false;$('right').textContent='右键'}
 video.onpointercancel=()=>start=null
 video.oncontextmenu=e=>e.preventDefault()
 video.onwheel=e=>input(e.deltaY<0?2:3,point(e))

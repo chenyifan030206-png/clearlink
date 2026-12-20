@@ -9,5 +9,5 @@ Copy-Item "$qr/lib/net40/QRCoder.dll" $dest -Force
 Copy-Item "$qr/LICENSE.txt" "$dest/QRCoder-license.txt" -Force
 Copy-Item "$wv/NOTICE.txt" "$dest/NOTICE.txt" -Force
 Copy-Item "$wv/LICENSE.txt" "$dest/WebView2-license.txt" -Force
-& "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$dest/ClearLink.exe" "/r:$dest/Microsoft.Web.WebView2.Core.dll" "/r:$dest/Microsoft.Web.WebView2.WinForms.dll" "/r:$dest/QRCoder.dll" /r:System.Web.Extensions.dll /resource:../shared/live.html,live.html Session.cs Window.cs Page.cs
+& "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$dest/ClearLink.exe" "/r:$dest/Microsoft.Web.WebView2.Core.dll" "/r:$dest/Microsoft.Web.WebView2.WinForms.dll" "/r:$dest/QRCoder.dll" /r:System.Security.dll /r:System.Web.Extensions.dll /resource:../shared/live.html,live.html Session.cs Window.cs Page.cs
 if($LASTEXITCODE){throw 'compiler failed'}
