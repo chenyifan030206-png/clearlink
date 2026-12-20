@@ -1,14 +1,14 @@
-# 清联直连 1.1 · 使用说明
+# 清联直连 1.2 · 使用说明
 
-本次协议已更新，电脑与手机须同时更新。Windows x64 解压整个 Windows 目录，保留 DLL，普通用户启动 ClearLink.exe。需要 .NET Framework 4.8 和 Edge WebView2 Runtime。Windows 包未做 Authenticode 签名。Android 10 及以上打开 APK 覆盖安装，包名 cn.clearlink.direct，versionCode 11，与上一版本机包签名一致。系统 WebView 需支持 WebRTC。应用只申请网络权限，手机是控制端。
+建议两端同时升级，原有的配对记录可以沿用。Windows x64 解压整个 Windows 目录，保留 DLL，普通用户启动 ClearLink.exe。需要 .NET Framework 4.8 和 Edge WebView2 Runtime。Windows 包未做 Authenticode 签名。Android 10 及以上打开 APK 覆盖安装，包名 cn.clearlink.direct，versionCode 12，与上一版本机包签名一致。系统 WebView 需支持 WebRTC。应用只申请网络权限，手机是控制端。
 
 ## 第一次连接
 
-1. 电脑选择网卡。输入 12 至 96 位独立访问密钥，点「设置访问密钥」。推荐用密码管理器生成。不要使用电脑登录密码。
+1. 电脑选择网卡。输入 6 至 96 位独立访问密钥，点「设置访问密钥」。推荐用密码管理器生成。不要使用电脑登录密码。
 2. 选择下表对应模式，点击「等待连接」。仅监听选定地址的 TCP 47936，100 秒内发起连接。每次只接一个请求，失败后需重新等待。
-3. 手机首次使用可在可信的本地扫码工具读取电脑二维码，把结果粘贴到地址栏。也可以分别填写 IPv4 和电脑显示的 8 组指纹。公网上的地址可能与电脑显示的私网地址不同，异地时手动填写可达地址与指纹。指纹需从可信渠道核对。访问密钥单独填写。Windows 控制另一台电脑时使用窗口下方的连接区。
-4. 被控端核对申请方指纹，确认后才保存该设备身份，再在系统选择器选择共享画面。只信任自己持有或有授权的设备。若需操作请选择单显示器整屏。默认只读。
-5. 下次在同一地址可将指纹和密钥都留空。手机记住上次地址，也可从已配对列表选择。地址变化时重新核对电脑指纹；已信任的设备仍可免输密钥。每次仍需被控端点击等待并批准共享，无无人值守或自启动。
+3. 主控端只需填写电脑 IPv4 地址和自设访问密钥。首次连接时请通过可信途径对照两端的彩色设备图案。确认图案完全相同之后才提交密钥，无需输入长安全码。图案不一致时取消。连续三次密钥错误后，当前进程暂停接受新连接 30 秒。
+4. 共享端核实请求来源，确认后才保存该设备身份，再在系统选择器选择共享画面。只信任自己持有或有授权的设备。若需操作请选择单显示器整屏。默认只读。
+5. 下次在同一地址可将密钥留空。手机记住上次地址，也可从已配对列表选择。遇到证书变更会拒绝连接，确认设备确实更换后才可使用「忘记此地址」并重新配对。每次仍需被控端点击等待并批准共享，无无人值守或自启动。
 6. 在电脑「改密并撤销全部信任」可使所有旧授权失效。手机「忘记此地址」只清除本地记录。连接中可点击断开，或在被控端按 Ctrl + Shift + F12 急停。手机退出前台会停止会话。每次最多四小时。
 
 ## 网络模式
@@ -30,11 +30,11 @@
 
 ## 保护与验证范围
 
-Windows 当前用户 DPAPI 保护身份和配对记录。密钥以加盐 PBKDF2-SHA256 校验，改密后重新配对。首次访问密钥经指纹校验的 TLS 1.2 连接发送，主控不保存访问密钥。设备使用持久密钥签署新挑战，Android 使用 Android Keystore。电脑身份证书有效期三年，过期需更换后重新配对。控制消息受本机授权、短期票据和序号限制。未接受独立安全审计。
+Windows 当前用户 DPAPI 保护身份和配对记录。密钥以加盐 PBKDF2-SHA256 校验，改密后重新配对。首次访问密钥经图案确认身份的 TLS 1.2 连接发送，主控不保存访问密钥。设备使用持久密钥签署新挑战，Android 使用 Android Keystore。电脑身份证书有效期三年，过期需更换后重新配对。控制消息受本机授权、短期票据和序号限制。未接受独立安全审计。
 
 在 Windows 回环中验证错误密钥、首次配对、免密重连和撤权。用两个 WebView2 实例和合成运动画面验证 WebRTC 与 TLS 单端口路径、点按和中文消息、旧授权拒绝。未采集真实桌面、未执行系统输入，未验证手机输入法、真实异地网络或双机性能。APK 验签和上一版签名一致性已核对，未完成真机覆盖安装。旧 LAB CI 不覆盖本目录。
 
 ## 构建
 
 
-工程目录 direct。Windows 使用 PowerShell 7、.NET Framework 4.8、NuGet 缓存 Microsoft.Web.WebView2 1.0.4314.35 和 QRCoder 1.8.1，运行 windows/Build.ps1。随包保留依赖许可证。Android 用 JDK 17、Gradle 8.11.1、AGP 8.9.2、Kotlin 2.1.21、SDK 36、Build Tools 35.0.0。设置 JAVA_HOME、ANDROID_HOME 和 Gradle PATH。首次需在纯英文路径准备 Gradle 缓存，android/Build.ps1 离线构建 Release 并使用本机本项目独立密钥签名。密钥在 LocalAppData 的 ClearLinkDirect/signing 内，口令由 Windows 当前用户 DPAPI 保护。不要上传该目录。另一台电脑重新生成的签名不能覆盖现有 APK。checks/check.ps1 仅用于开发环境回环核查。
+工程目录 direct。Windows 使用 PowerShell 7、.NET Framework 4.8、NuGet 缓存 Microsoft.Web.WebView2 1.0.4314.35 ，运行 windows/Build.ps1。随包保留依赖许可证。Android 用 JDK 17、Gradle 8.11.1、AGP 8.9.2、Kotlin 2.1.21、SDK 36、Build Tools 35.0.0。设置 JAVA_HOME、ANDROID_HOME 和 Gradle PATH。首次需在纯英文路径准备 Gradle 缓存，android/Build.ps1 离线构建 Release 并使用本机本项目独立密钥签名。密钥在 LocalAppData 的 ClearLinkDirect/signing 内，口令由 Windows 当前用户 DPAPI 保护。不要上传该目录。另一台电脑重新生成的签名不能覆盖现有 APK。checks/check.ps1 仅用于开发环境回环核查。

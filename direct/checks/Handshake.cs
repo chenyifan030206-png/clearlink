@@ -13,21 +13,26 @@ class Handshake {
             a.Remember();a.Send("sdp:hello");if(a.Read()!="ping")throw new Exception();
         }catch(System.Security.Authentication.AuthenticationException){if(!deny)throw;}});
         System.Threading.Thread.Sleep(250);
-        b.Secret=known?"":deny?"wrong-password":"only-local-fixture";
-        b.Dial(IPAddress.Loopback,Session.Short(Session.Fingerprint(a.Certificate.RawData)));
+        b.Secret=known?"":deny?"wrong-password":"623942";
+        var expected=Session.Short(Session.Fingerprint(a.Certificate.RawData));
+        b.VerifyFirst=fp=>fp==expected;
+        b.Dial(IPAddress.Loopback,known?Session.PinFor(IPAddress.Loopback):"");
         if(b.Read()!=(deny?"denied":"sdp:hello"))throw new Exception();
-        if(!deny)b.Send("ping");
+        if(!deny){b.Remember();b.Send("ping");}
         task.GetAwaiter().GetResult();
         if(a.Device!=b.Device)throw new Exception();
     }
  }
  static void Main(){
     Session.Root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N"));
-    Session.SetKey("only-local-fixture");
+    try{Session.SetKey("12345");throw new Exception();}catch(ArgumentException){}
+    Session.SetKey("623942");
     Pair(false,true);Pair(false,false);Pair(true,false);
     Session.SetKey("new-local-fixture");
     Pair(false,true);
-    Console.WriteLine("PASS TLS proof, wrong secret, pairing, reconnect without secret, revocation");
+    Pair(false,true);Pair(false,true);
+    if(Session.RetryAfter<=DateTime.UtcNow)throw new Exception();
+    Console.WriteLine("PASS five rejected, six accepted, cooldown, visual enrollment, TLS proof, wrong secret, pairing, reconnect without secret, revocation");
  }
 }
 }

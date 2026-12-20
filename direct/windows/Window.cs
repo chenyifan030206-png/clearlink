@@ -41,7 +41,7 @@ sealed class Window : Form {
     readonly CheckBox wan=new CheckBox{AutoSize=true};
     readonly TextBox localKey=new TextBox{UseSystemPasswordChar=true,MaxLength=96},access=new TextBox{UseSystemPasswordChar=true,MaxLength=96};
     readonly Button save=new Button();
-    readonly TextBox target=new TextBox(),pin=new TextBox();
+    readonly TextBox target=new TextBox();
     readonly Label status=new Label(),code=new Label();
     readonly Button start=new Button(),dial=new Button(),approve=new Button(),stop=new Button(),mouse=new Button();
     readonly FlowLayoutPanel bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=55,BackColor=Color.FromArgb(25,47,72)};
@@ -61,39 +61,125 @@ sealed class Window : Form {
         b.Text=text;b.Width=width;b.Height=38;b.ForeColor=Color.White;b.BackColor=color;b.FlatStyle=FlatStyle.Flat;
         b.FlatAppearance.BorderSize=0;b.Margin=new Padding(6,8,0,0);
     }
-    void Field(Control c,int x,int y,int w,int h,string value){
-        c.SetBounds(x,y,w,h);c.Text=value;home.Controls.Add(c);
+    static readonly Color jade=Color.FromArgb(0,111,99);
+    readonly Label address=new Label(),detail=new Label();
+    readonly Button forget=new Button();
+    static Bitmap Pattern(string fp){
+        var colors=new[]{ink,jade,Color.FromArgb(236,154,58),Color.FromArgb(204,224,233)};
+        var img=new Bitmap(144,144);
+        using(var g=Graphics.FromImage(img)){
+            g.Clear(Color.White);
+            for(int i=0;i<64;i++){
+                int n=Convert.ToInt32(fp[i/2].ToString(),16);
+                using(var brush=new SolidBrush(colors[(i%2==0?n>>2:n)&3]))
+                    g.FillRectangle(brush,(i%8)*18,(i/8)*18,16,16);
+            }
+        }
+        return img;
+    }
+    bool Verify(Session c,string fp){
+        return (bool)Invoke((Func<bool>)(()=>{
+            if(current!=c)return false;
+            using(var dialog=new Form{Text="首次连接",ClientSize=new Size(390,335),Font=Font,StartPosition=FormStartPosition.CenterParent,MaximizeBox=false,MinimizeBox=false,BackColor=Color.White})
+            using(var image=Pattern(fp)){
+                dialog.Controls.Add(new PictureBox{Image=image,Bounds=new Rectangle(123,78,144,144)});
+                dialog.Controls.Add(new Label{Text="请核对共享电脑上的设备图案\n图案一致才可发送访问密钥",TextAlign=ContentAlignment.MiddleCenter,Bounds=new Rectangle(10,10,370,55)});
+                var yes=new Button{DialogResult=DialogResult.OK,Location=new Point(190,262)};
+                var no=new Button{DialogResult=DialogResult.Cancel,Location=new Point(34,262)};
+                Style(yes,"一致，继续",164,jade);Style(no,"取消",140,ink);
+                dialog.Controls.AddRange(new Control[]{yes,no});dialog.CancelButton=no;
+                using(var timeout=new Timer{Interval=500}){
+                    timeout.Tick+=(sender,e)=>{if(current!=c)dialog.Close();};timeout.Start();
+                    return dialog.ShowDialog(this)==DialogResult.OK&&current==c;
+                }
+            }
+        }));
+    }
+    static void Put(Control parent,Control item,int x,int y,int w,int h,string title){
+        item.SetBounds(x,y,w,h);item.Text=title;parent.Controls.Add(item);
+    }
+    void Hint(Control parent,int y,string text){
+        Put(parent,new Label{ForeColor=Color.FromArgb(71,93,111)},24,y,268,26,text);
+    }
+    void Field(Panel panel,TextBox box,int y){
+        var border=new Panel{BackColor=Color.FromArgb(228,237,242)};
+        Put(panel,border,24,y,340,42,"");
+        box.BorderStyle=BorderStyle.None;box.BackColor=border.BackColor;box.ForeColor=ink;
+        Put(border,box,12,10,316,25,"");
+    }
+    void Pairing(bool show){
+        foreach(Control item in code.Parent.Controls)
+            item.Visible=item==qr||item==approve||item==code?false:!show;
+        code.Visible=show;
     }
     Window(){
         Text="清联  ·  ClearLink Direct";
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft YaHei UI",10);ForeColor=ink;BackColor=Color.FromArgb(243,247,251);
-        ClientSize=new Size(820,610);MinimumSize=new Size(795,660);StartPosition=FormStartPosition.CenterScreen;
+        ClientSize=new Size(880,646);MinimumSize=new Size(890,680);StartPosition=FormStartPosition.CenterScreen;
         Controls.Add(home);Controls.Add(bar);
         Style(stop,"立即断开",112,Color.FromArgb(170,48,67));
         Style(mouse,"暂停操作",120,Color.FromArgb(36,95,125));
         status.Size=new Size(515,50);status.ForeColor=Color.White;status.TextAlign=ContentAlignment.MiddleLeft;
         status.Margin=new Padding(20,1,0,0);
         bar.Controls.AddRange(new Control[]{status,stop,mouse});
-        Field(new Label{Font=new Font(Font.FontFamily,18,FontStyle.Bold)},28,14,400,42,"清联   /   设备连接");
-        Field(wan,435,23,350,30,"异地直连   ·   已有路由或手动公网 IPv4");
-        Field(new Label(),30,69,710,26,"共享本机     选择网卡，首次设置 12–96 位访问密钥");
-        Field(lan,30,100,455,32,"");
-        Field(start,505,94,241,38,"");Style(start,"等待连接",241,Color.Teal);
-        Field(localKey,30,148,300,32,"");
-        Field(save,343,142,220,38,"");Style(save,Session.Configured?"改密并撤销全部信任":"设置访问密钥",220,ink);
-        Field(qr,596,135,153,153,"");Field(code,30,186,555,66,"");code.Font=new Font("Consolas",13);
-        Field(approve,30,253,510,38,"");Style(approve,"已核对指纹 · 信任此设备并选择画面",510,Color.Teal);
-        Field(new Label(),30,307,720,27,"连接设备     目标 IPv4                       首次填写对方指纹，已配对可留空");
-        Field(target,30,339,191,34,"");Field(pin,234,339,510,34,"");
-        Field(new Label(),30,379,720,26,"首次输入访问密钥  ·  后续由设备签名验证");
-        Field(access,30,414,455,34,"");
-        Field(dial,505,407,240,38,"");Style(dial,"连接设备",240,ink);
-        Field(new Label(),30,468,745,74,"整屏共享后，点「允许操作」启用鼠标和文字。Ctrl + Shift + F12 急停。\n异地仅限已有可达路径。不会替你开放端口。");
+        var brand=new Panel{BackColor=jade};
+        brand.Paint+=(s,e)=>{
+            var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.ScaleTransform(brand.Width/44f,brand.Height/44f);
+            using(var pen=new Pen(Color.White,3)){
+                g.DrawRectangle(pen,8,10,20,15);g.DrawRectangle(pen,16,19,20,15);
+            }
+        };
+        Put(home,brand,34,16,44,44,"");
+        Put(home,new Label{Font=new Font(Font.FontFamily,18,FontStyle.Bold)},91,19,405,42,"清联   ClearLink");
+        Put(home,wan,616,27,220,30,"异地直连   /   手动 IPv4");
+        var left=new Panel{BackColor=Color.White};
+        var right=new Panel{BackColor=Color.White};
+        Put(home,left,34,77,390,460,"");
+        Put(home,right,448,77,390,460,"");
+        var title=new Font(Font.FontFamily,15,FontStyle.Bold);
+        Put(left,new Label{Font=title,ForeColor=jade},24,20,320,38,"共享这台电脑");
+        Put(right,new Label{Font=title},24,20,320,38,"连接另一台电脑");
+        Put(left,address,24,65,340,37,"");address.Font=new Font("Consolas",17,FontStyle.Bold);
+        Put(left,lan,24,109,340,32,"");
+        Hint(left,161,"本机访问密钥    ·    至少 6 位");
+        Field(left,localKey,188);
+        Put(left,save,24,241,340,38,"");Style(save,Session.Configured?"更换密钥并撤销信任":"保存访问密钥",340,ink);
+        Put(left,start,24,297,340,38,"");Style(start,"等待连接",340,jade);
+        Put(left,detail,24,355,340,84,"");
+        detail.ForeColor=jade;
+        Hint(right,70,"电脑地址");
+        Field(right,target,100);
+        Hint(right,161,"访问密钥    ·    已配对可留空");
+        Field(right,access,188);
+        Put(right,dial,24,241,340,38,"");Style(dial,"连接电脑",340,jade);
+        Put(right,forget,24,295,340,38,"");Style(forget,"忘记此地址",340,Color.FromArgb(235,243,247));forget.ForeColor=ink;
+        foreach(var pair in new[]{Tuple.Create(left,localKey),Tuple.Create(right,access)}){
+            var field=pair.Item2;
+            var eye=new CheckBox{AutoSize=true,ForeColor=jade};
+            Put(pair.Item1,eye,302,160,62,24,"显示");
+            eye.BringToFront();
+            eye.CheckedChanged+=(o,e)=>field.UseSystemPasswordChar=!eye.Checked;
+            field.TextChanged+=(o,e)=>{if(field.TextLength==0)eye.Checked=false;};
+        }
+        Put(right,new Label{ForeColor=Color.SlateGray},24,355,340,85,"首次连接只需确认图案，无需输入安全码。\n请勿向陌生人提供访问密钥。");
+        Put(right,code,16,56,358,78,"");code.TextAlign=ContentAlignment.MiddleCenter;code.BackColor=Color.White;
+        Put(right,qr,123,145,144,144,"");
+        Put(right,approve,24,312,340,38,"");Style(approve,"确认共享",340,jade);
+        Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"整屏共享后可点「允许操作」  ·  Ctrl + Shift + F12 急停  ·  异地需已有可达路径");
+        lan.SelectedIndexChanged+=(s,e)=>address.Text=((Lan)lan.SelectedItem).IP.ToString();
+        forget.Click+=(s,e)=>{
+            IPAddress ip;
+            if(!IPAddress.TryParse(target.Text.Trim(),out ip)||!Session.Endpoint(ip)){status.Text="请输入要忘记的电脑地址";return;}
+            if(MessageBox.Show("忘记设备后，下次将重新核对图案。确定继续？","清联",MessageBoxButtons.YesNo)==DialogResult.Yes){
+                try{Session.Forget(ip);status.Text="已忘记设备";}catch{status.Text="无法移除设备记录";}
+            }
+        };
         save.Click+=(s,e)=>{
             if(current!=null)return;
             if(Session.Configured&&MessageBox.Show("确认重设密钥并撤销所有已配对控制端？","清联",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-            try{Session.SetKey(localKey.Text);localKey.Clear();save.Text="改密并撤销全部信任";status.Text="密钥已保存 · 已清除旧授权";}
-            catch{status.Text="密钥保存失败，请输入至少 12 位";}
+            try{Session.SetKey(localKey.Text);localKey.Clear();detail.Text="密钥已设置";save.Text="更换密钥并撤销信任";status.Text="密钥已保存 · 已清除旧授权";}
+            catch{status.Text="密钥保存失败，请输入至少 6 位";}
         };
         foreach(var a in NetworkInterface.GetAllNetworkInterfaces().Where(x=>x.OperationalStatus==OperationalStatus.Up).OrderBy(x=>x.Name)){
             foreach(var u in a.GetIPProperties().UnicastAddresses){
@@ -110,7 +196,7 @@ sealed class Window : Form {
             hot=RegisterHotKey(Handle,1,0x4006,0x7B);
             control=RegisterHotKey(Handle,2,0x4006,0x79);
             if(!control)full=false;
-            Finish(hot?"未连接 · 不使用中继":"急停快捷键被占用，请释放 Ctrl + Shift + F12 后重启");
+            ActiveControl=target;Finish(hot?"就绪     /     未连接":"急停快捷键被占用，请释放 Ctrl + Shift + F12 后重启");
         };
         timer.Tick+=(s,e)=>{
             if(current==null)return;
@@ -191,39 +277,41 @@ sealed class Window : Form {
         if(web!=null){web.Dispose();web=null;}
         TopMost=false;
         if(compact){
-            compact=false;MinimumSize=new Size(795,660);Bounds=normal;
+            compact=false;MinimumSize=new Size(890,680);Bounds=normal;
         }
         home.Visible=true;stop.Visible=mouse.Visible=approve.Visible=false;
         localKey.Enabled=save.Enabled=access.Enabled=wan.Enabled=true;access.Clear();
-        lan.Enabled=start.Enabled=hot&&lan.Items.Count>0;dial.Enabled=target.Enabled=pin.Enabled=true;
+        lan.Enabled=start.Enabled=hot&&lan.Items.Count>0;dial.Enabled=target.Enabled=true;
         qr.Visible=false;
         if(qr.Image!=null){qr.Image.Dispose();qr.Image=null;}
-        code.Text="";status.Text=reason;
+        Pairing(false);code.Text="";detail.Text=Session.Configured?"密钥已设置。等待连接后再确认共享。":"先保存本机密钥，才能接受连接。";status.Text=reason;
     }
     async void Begin(bool host){
         if(current!=null)return;
         var network=lan.SelectedItem as Lan;IPAddress ip=null;
-        var key=pin.Text.Replace(" ","").Trim().ToUpperInvariant();
-        if(!host&&IPAddress.TryParse(target.Text.Trim(),out ip)&&key.Length==0&&Session.Endpoint(ip))key=Session.PinFor(ip);
+        var key="";
+        if(!host&&IPAddress.TryParse(target.Text.Trim(),out ip)&&key.Length==0&&Session.Endpoint(ip)){
+            try{key=Session.PinFor(ip);}catch{status.Text="本地记录不可读，请核实设备后忘记此地址";return;}
+        }
         if(host&&!Session.Configured){status.Text="请先设置访问密钥";return;}
-        if(!host&&(ip==null&&!IPAddress.TryParse(target.Text.Trim(),out ip)||!Session.Endpoint(ip)||(!wan.Checked&&!Session.Private(ip))||ip.ToString()!=target.Text.Trim()||key.Length!=32)){
-            status.Text="检查地址与连接模式，首次连接需 32 位指纹";return;
+        if(!host&&(ip==null&&!IPAddress.TryParse(target.Text.Trim(),out ip)||!Session.Endpoint(ip)||(!wan.Checked&&!Session.Private(ip))||ip.ToString()!=target.Text.Trim())){
+            status.Text="请检查 IPv4 地址与连接模式";return;
         }
         if(host&&(network==null||!hot))return;
         if(host&&!wan.Checked&&!Session.Private(network.IP)){status.Text="局域网模式请选择私网网卡";return;}
-        var c=new Session(host){Remote=wan.Checked,Secret=host?"":access.Text};current=c;
+        if(host&&Session.RetryAfter>DateTime.UtcNow){status.Text="密钥连续错误，请在 30 秒后重试";return;}
+        if(!host&&((key.Length==0&&access.Text.Length==0)||(access.Text.Length>0&&access.Text.Trim().Length<6))){status.Text="请输入至少 6 位的访问密钥";return;}
+        var c=new Session(host){Remote=wan.Checked,Secret=host?"":access.Text};current=c;code.Text="正在建立加密连接…";c.VerifyFirst=fp=>Verify(c,fp);Pairing(true);
         localKey.Enabled=save.Enabled=access.Enabled=wan.Enabled=false;
-        lan.Enabled=start.Enabled=dial.Enabled=target.Enabled=pin.Enabled=false;stop.Visible=true;
+        lan.Enabled=start.Enabled=dial.Enabled=target.Enabled=false;stop.Visible=true;
         status.Text="正在读取本机身份…";limit=DateTime.UtcNow.AddSeconds(100);
         try{
             var cert=await Task.Run(()=>Session.Identity());
             if(c!=current){cert.Dispose();return;}
             c.Certificate=cert;
             if(host){
-                code.Text=network.IP+"\n"+Session.Group(Session.Short(Session.Fingerprint(cert.RawData)));
-                using(var generator=new QRCoder.QRCodeGenerator())
-                using(var data=generator.CreateQrCode(network.IP+"#"+Session.Short(Session.Fingerprint(cert.RawData)),QRCoder.QRCodeGenerator.ECCLevel.M))
-                using(var image=new QRCoder.QRCode(data))qr.Image=image.GetGraphic(5);
+                code.Text="等待对方连接 "+network.IP+"\n首次连接时，请对方确认下方图案";
+                qr.Image=Pattern(Session.Short(Session.Fingerprint(cert.RawData)));
                 qr.Visible=true;
                 status.Text="等待连接 · TCP 47936 · 100 秒后失效";
                 await Task.Run(()=>c.Listen(network.IP,network.Mask));
@@ -233,9 +321,9 @@ sealed class Window : Form {
             }
             if(c!=current)return;
             qr.Visible=false;sessionReady=true;
-            code.Text=(host?"Peer  "+c.Peer:"Local fingerprint")+"\n"+Session.Group(c.Device);
-            status.Text=host?(c.Known?"已配对 · 请确认本次共享":"请核对指纹后信任，陌生请求请断开"):"请让对方核对下方本机指纹";
-            approve.Text=c.Known?"已配对 · 允许本次共享":"已核对指纹 · 信任此设备并选择画面";approve.Visible=host;
+            code.Text=host?"连接请求   "+c.Peer+"\n请确认来自你信任的设备":"正在连接 "+c.Peer+"\n等待对方批准共享";
+            status.Text=host?(c.Known?"已配对 · 请确认本次共享":"密钥已验证 · 请确认对方身份"):"等待共享";
+            approve.Text=c.Known?"允许本次共享":"信任此设备并选择画面";approve.Visible=host;
             limit=DateTime.UtcNow.AddSeconds(90);
             string msg=await Task.Run(()=>c.Read());
             if(c!=current)return;
@@ -247,7 +335,7 @@ sealed class Window : Form {
             await Task.Run(()=>{c.Socket.ReceiveTimeout=15000;while(!c.Closed){string line=c.Read();if(line=="ping")continue;
                 if(!c.Remote||!line.StartsWith("d:")||line.Length>(c.Host?1500:2097152))throw new IOException();
                 Invoke((Action)(()=>{if(c==current&&web!=null)web.ExecuteScriptAsync("deliver("+json.Serialize(line.Substring(2))+")");}));}});
-        }catch(Exception e){if(current==c)Finish("连接结束 · "+e.GetType().Name+" · 核对地址、指纹与防火墙");}
+        }catch(Exception e){if(current==c)Finish("连接结束 · "+e.GetType().Name+" · 检查设备身份、网络和模式");}
     }
     async void ShowPage(Session c){
         try{

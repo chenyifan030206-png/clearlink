@@ -30,9 +30,9 @@ class Main : Activity() {
     private lateinit var start: Button
     private lateinit var address: EditText
     private lateinit var pass: EditText
-    private lateinit var wan: CheckBox
+    private lateinit var wan: RadioButton
     private val memory by lazy { getSharedPreferences("trusted",MODE_PRIVATE) }
-    private lateinit var pin: EditText
+    private var verifyDialog: android.app.AlertDialog?=null
     private var view: WebView?=null
     @Volatile private var session: Link?=null
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -59,84 +59,125 @@ class Main : Activity() {
         fun rounded(fill:Int,edge:Int)=GradientDrawable().apply {
             setColor(fill);cornerRadius=dp(14).toFloat();setStroke(dp(1),edge)
         }
-        label("清联    Direct",28,0).apply{
-            setTextColor(Color.WHITE);background=rounded(ink,ink)
-            setPadding(dp(20),dp(17),dp(20),dp(17))
+        label("清联    ClearLink",26,0).apply{
+            setTextColor(ink);setTypeface(null,android.graphics.Typeface.BOLD)
         }
-        label("连接电脑",19,20).setTextColor(teal)
-        wan=CheckBox(this).apply{
-            text="异地直连  ·  已有路由或手动公网地址"
-            isChecked=memory.getBoolean("wan",false);add(this,18)
+        label("远程桌面   /   设备直连",14,5).setTextColor(teal)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            background=rounded(Color.WHITE,Color.rgb(223,232,238))
+            setPadding(dp(19),dp(20),dp(19),dp(20));add(this,24)
         }
-        label("目标地址    ·    两端选择相同模式",14,14)
-        address=EditText(this).apply { setText(memory.getString("last",""));hint="IPv4 地址或粘贴扫码结果";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;isSingleLine=true;add(this,12) }
-        label("首次配对    ·    扫码后可跳过指纹",15,24)
-        pin=EditText(this).apply {
-            hint="每组 4 位，空格可省略"
-            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setTextIsSelectable(false);add(this,10)
+        fun row(v:View,top:Int){
+            panel.addView(v,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(top)})
         }
+        fun caption(title:String,top:Int){
+            row(TextView(this).apply{text=title;textSize=14f;setTextColor(ink)},top)
+        }
+        val modes=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
+        val local=RadioButton(this).apply{id=View.generateViewId();text="局域网";setTextColor(ink)}
+        val remote=RadioButton(this).apply{id=View.generateViewId();text="异地直连";setTextColor(ink)}
+        for(item in listOf(local,remote))modes.addView(item,RadioGroup.LayoutParams(0,dp(44),1f))
+        wan=remote
+        modes.check(if(memory.getBoolean("wan",false))remote.id else local.id)
+        row(modes,0)
+        caption("电脑地址",16)
+        address=EditText(this).apply {
+            setText(memory.getString("last",""));hint="输入电脑 IPv4 地址"
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine=true;row(this,7)
+        }
+        caption("访问密钥",18)
         pass=EditText(this).apply {
-            hint="访问密钥  ·  已配对可留空"
+            hint="至少 6 位，已配对可留空"
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
-            isSaveEnabled=false;add(this,10)
+            importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
+            filters=arrayOf(android.text.InputFilter.LengthFilter(96));row(this,7)
         }
-        for(field in listOf(address,pin,pass)){
-            field.setTextColor(ink);field.textSize=16f
-            field.setPadding(dp(14),dp(13),dp(14),dp(13))
-            field.background=rounded(Color.WHITE,Color.rgb(209,221,231))
+        for(field in listOf(address,pass)){
+            field.setTextColor(ink);field.textSize=16f;field.setHintTextColor(Color.rgb(91,110,128))
+            field.setPadding(dp(14),dp(14),dp(14),dp(14))
+            field.background=rounded(Color.rgb(241,246,249),Color.rgb(218,229,236))
         }
-        if(memory.all.keys.any{it.startsWith("pin-")}){
-            add(Button(this).apply{
-                text="选择已配对电脑";setTextColor(teal);background=rounded(Color.WHITE,teal)
-                setOnClickListener{
-                    if(session!=null)return@setOnClickListener
-                    val ips=memory.all.keys.filter{it.startsWith("pin-")}.map{it.drop(4)}.sorted()
-                    android.app.AlertDialog.Builder(this@Main).setTitle("已配对设备")
-                        .setItems(ips.map{it+"   ·   "+memory.getString("pin-"+it,"")!!.take(8)}.toTypedArray()){_,index->
-                            address.setText(ips[index]);pin.text.clear();pass.text.clear()
-                            wan.isChecked=memory.getBoolean("mode-"+ips[index],false)
-                        }.show()
-                }
-            },14)
-        }
-        start=Button(this).apply {
-            text="连接设备";setTextColor(Color.WHITE);background=rounded(teal,teal);minHeight=dp(54)
-            setOnClickListener { if(session==null) connect() else stop("已断开") };add(this,22)
-        }
-        status=label("连接后，请在电脑上核对本机指纹。仅连接本人持有或获得授权的设备。",16,20)
-        status.setTextColor(teal)
-        label("已配对的地址可免输密钥。离开应用即断开。异地需 TCP 47936 可达，不使用中继。",14,18)
-        add(Button(this).apply{
-            text="忘记此地址"
-            setOnClickListener{
-                val ip=address.text.toString().trim().substringBefore('#')
-                memory.edit().remove("pin-"+ip).remove("last").apply()
-                address.text.clear();pin.text.clear();pass.text.clear()
-                status.text="已移除本地记录。要撤销设备信任，请在电脑端改密。"
+        row(CheckBox(this).apply{
+            text="显示密钥";setTextColor(teal)
+            setOnCheckedChangeListener{_,visible->
+                pass.transformationMethod=if(visible)null else android.text.method.PasswordTransformationMethod.getInstance()
+                pass.setSelection(pass.length())
             }
-        },16)
-    }
-    private fun connect(){
-        val text=address.text.toString().trim()
-        val ip=text.substringBefore('#')
-        if(text.contains('#')){
-            address.setText(ip)
-            pin.setText(text.substringAfter('#'))
+            pass.addTextChangedListener(object:android.text.TextWatcher{
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+                override fun afterTextChanged(s:android.text.Editable?){if(s.isNullOrEmpty())isChecked=false}
+            })
+        },4)
+        start=Button(this).apply {
+            text="连接电脑";setTextColor(Color.WHITE);background=rounded(teal,teal);minHeight=dp(54)
+            setOnClickListener { if(session==null)connect() else stop("已断开") };row(this,8)
         }
+        status=label("首次连接请对照设备图案，确认后即可配对。",14,18)
+        status.setTextColor(teal)
+        val history=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;add(this,16)}
+        fun refresh(){
+            history.removeAllViews()
+            val ips=memory.all.keys.filter{it.startsWith("pin-")}.map{it.drop(4)}.sorted()
+            if(ips.isEmpty())return
+            history.addView(TextView(this).apply{text="已配对的电脑";textSize=17f;setTextColor(ink)})
+            ips.forEach{ip->
+                val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+                val mode=memory.getBoolean("mode-"+ip,false)
+                val device=Button(this).apply{
+                    text=ip+"   ·   "+if(mode)"异地" else "局域网";setTextColor(ink)
+                    background=rounded(Color.WHITE,Color.LTGRAY)
+                    setOnClickListener{
+                        if(session==null){
+                            address.setText(ip);pass.text.clear();modes.check(if(mode)remote.id else local.id)
+                            status.text="已选择配对设备，点「连接电脑」即可重连。"
+                            home.smoothScrollTo(0,0)
+                        }
+                    }
+                }
+                line.addView(device,LinearLayout.LayoutParams(0,dp(48),1f))
+                line.addView(Button(this).apply{
+                    text="忘记";setTextColor(teal);background=null
+                    setOnClickListener{
+                        if(session!=null)return@setOnClickListener
+                        android.app.AlertDialog.Builder(this@Main).setTitle("忘记 "+ip+"？")
+                        .setMessage("下次连接需要重新核对图案。要撤销信任，请在被控端改密。")
+                        .setNegativeButton("取消",null).setPositiveButton("忘记"){_,_->
+                            memory.edit().remove("pin-"+ip).remove("mode-"+ip).apply()
+                            if(address.text.toString()==ip){address.text.clear();pass.text.clear()}
+                            if(memory.getString("last","")==ip)memory.edit().remove("last").apply()
+                            refresh()
+                        }.show()
+                    }
+                })
+                history.addView(line,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)})
+            }
+        }
+        refresh()
+        refreshHistory={refresh();local.isEnabled=true}
+        localButton=local
+        label("两端选择相同模式。异地需要已有可达路径，离开应用将断开。",13,18)
+    }
+    private lateinit var localButton:RadioButton
+    private var refreshHistory:()->Unit={}
+    private fun connect(){
+        val ip=address.text.toString().trim()
         val bytes=ip.split('.').mapNotNull{it.toIntOrNull()}
-        val key=pin.text.toString().replace(" ","").trim().uppercase().ifEmpty{memory.getString("pin-"+ip,"").orEmpty()}
+        val key=memory.getString("pin-"+ip,"").orEmpty()
         if(bytes.size!=4||bytes.any {it !in 0..255}||bytes.joinToString(".")!=ip||
             bytes[0] !in 1..223||bytes[0]==127||(bytes[0]==169&&bytes[1]==254)||
-            (!wan.isChecked&&!InetAddress.getByAddress(bytes.map {it.toByte()}.toByteArray()).isSiteLocalAddress)||
-            !Regex("[0-9A-F]{32}").matches(key)){
-            status.text="检查 IPv4 与模式，首次连接需 32 位电脑指纹";return
+            (!wan.isChecked&&!InetAddress.getByAddress(bytes.map {it.toByte()}.toByteArray()).isSiteLocalAddress)){
+            status.text="请检查 IPv4 地址和连接模式";return
         }
-        start.text="断开";pin.isEnabled=false;address.isEnabled=false;status.text="正在验证电脑身份…"
+        if((key.isEmpty()||pass.text.isNotEmpty())&&pass.text.toString().trim().length<6){
+            status.text="访问密钥至少 6 位";return
+        }
+        start.text="断开";address.isEnabled=false;status.text="正在验证电脑身份…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val link=Link(ip,key,pass.text.toString(),wan.isChecked)
-        pass.text.clear();pass.isEnabled=false;wan.isEnabled=false
+        pass.text.clear();pass.isEnabled=false;wan.isEnabled=false;localButton.isEnabled=false
         session=link
         Thread {link.run()}.start()
     }
@@ -146,7 +187,7 @@ class Main : Activity() {
         view?.let {root.removeView(it);it.destroy()};view=null
         home.visibility=View.VISIBLE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        wan.isEnabled=true;pass.isEnabled=true;status.text=reason;start.text="重新连接";address.isEnabled=true;pin.isEnabled=true;pin.text.clear()
+        wan.isEnabled=true;pass.isEnabled=true;status.text=reason;start.text="重新连接";address.isEnabled=true;verifyDialog?.dismiss();verifyDialog=null;refreshHistory()
     }
     override fun onStop(){if(session!=null)stop("已离开应用，连接关闭");super.onStop()}
     @Deprecated("system back")
@@ -189,7 +230,7 @@ class Main : Activity() {
 
     private fun hash(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02X".format(it)}
     private fun b64(b:ByteArray)=Base64.encodeToString(b,Base64.NO_WRAP)
-    private inner class Link(val ip:String,val key:String,var secret:String,val remote:Boolean){
+    private inner class Link(val ip:String,var key:String,var secret:String,val remote:Boolean){
         private val raw=Socket()
         private val closed=AtomicBoolean()
         private val answered=AtomicBoolean()
@@ -217,6 +258,33 @@ class Main : Activity() {
                 }catch(e:Exception){ui{stop("直连已中断")}}
             }
         }
+        private fun confirm(fp:String):Boolean{
+            val result=java.util.concurrent.CountDownLatch(1)
+            val confirmed=AtomicBoolean()
+            ui{
+                val colors=intArrayOf(Color.rgb(20,38,63),Color.rgb(0,111,99),Color.rgb(236,154,58),Color.rgb(204,224,233))
+                val pattern=object:View(this@Main){
+                    override fun onDraw(canvas:android.graphics.Canvas){
+                        val pen=android.graphics.Paint()
+                        val cell=dp(20).toFloat()
+                        for(i in 0..63){
+                            val n=fp[i/2].digitToInt(16)
+                            pen.color=colors[(if(i%2==0)n shr 2 else n) and 3]
+                            val x=(width-8*cell)/2+(i%8)*cell
+                            val y=(i/8)*cell
+                            canvas.drawRect(x,y,x+cell-dp(2),y+cell-dp(2),pen)
+                        }
+                    }
+                }
+                val frame=FrameLayout(this@Main)
+                frame.addView(pattern,FrameLayout.LayoutParams(-1,dp(160)))
+                verifyDialog=android.app.AlertDialog.Builder(this@Main).setTitle("首次连接")
+                    .setMessage("请与共享电脑上的图案对照。仅在一致时发送密钥。")
+                    .setView(frame).setPositiveButton("一致，继续"){_,_->confirmed.set(true)}
+                    .setNegativeButton("取消",null).setOnDismissListener{result.countDown()}.show()
+            }
+            return result.await(65,java.util.concurrent.TimeUnit.SECONDS)&&confirmed.get()&&!closed.get()
+        }
         fun run(){
             var phase=if(remote)"无法连接，请检查 TCP 47936、路由与电脑等待状态" else "无法连接，请核对同一网段、电脑防火墙和等待状态"
             try{
@@ -224,15 +292,18 @@ class Main : Activity() {
                     override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
                     override fun checkClientTrusted(chain:Array<X509Certificate>,type:String){throw CertificateException()}
                     override fun checkServerTrusted(chain:Array<X509Certificate>,type:String){
-                        if(chain.size!=1||hash(chain[0].encoded).take(32)!=key)throw CertificateException("pin")
+                        if(chain.size!=1)throw CertificateException("chain")
                         chain[0].checkValidity();chain[0].verify(chain[0].publicKey)
+                        val fp=hash(chain[0].encoded).take(32)
+                        if(key.isEmpty()&&confirm(fp))key=fp
+                        if(key!=fp)throw CertificateException("identity")
                     }
                 }
                 val ctx=SSLContext.getInstance("TLS")
                 ctx.init(null,arrayOf<TrustManager>(trust),SecureRandom())
                 raw.tcpNoDelay=true;raw.soTimeout=12000
                 raw.connect(InetSocketAddress(InetAddress.getByName(ip),47936),8000)
-                phase="电脑证书验证失败，请重新核对指纹和设备时间"
+                phase="设备身份未确认，请检查设备与时间。身份变更时请先核实来源。"
                 val tls=ctx.socketFactory.createSocket(raw,ip,47936,true) as SSLSocket
                 tls.enabledProtocols=arrayOf("TLSv1.2");tls.startHandshake()
                 val input=DataInputStream(tls.inputStream);out=DataOutputStream(tls.outputStream)
@@ -258,7 +329,7 @@ class Main : Activity() {
                 send("CL2|"+b64(cert)+"|"+b64(signer.sign())+"|"+b64(secret.toByteArray())+"|"+if(remote)"wan" else "lan")
                 secret=""
                 phase="共享未开始，请检查双方连接模式是否一致"
-                ui{status.text="请在电脑上逐组核对本机指纹\n"+hash(cert).take(32).chunked(4).joinToString(" ")+"\n等待对方选择共享画面…"}
+                ui{status.text="等待电脑端同意共享…"}
                 tls.soTimeout=100000
                 val offer=read()
                 if(offer=="denied"){phase="密钥不正确或信任已撤销，请重新输入";return ui{stop(phase)}}

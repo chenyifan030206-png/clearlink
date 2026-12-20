@@ -20,6 +20,9 @@ sealed class Session : IDisposable {
     public readonly bool Host;
     public string Peer, Device, Proof="", Secret="";
     public bool Remote, Known;
+    public Func<string,bool> VerifyFirst;
+    public static DateTime RetryAfter;
+    static int failures;
     public static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearLinkDirect","devices");
     static byte[] Load(string name){
         var path=Path.Combine(Root,name);
@@ -48,19 +51,20 @@ sealed class Session : IDisposable {
         using(var k=new Rfc2898DeriveBytes(secret,salt,600000,HashAlgorithmName.SHA256))return k.GetBytes(32);
     }
     public static void SetKey(string secret){
-        if(secret.Trim().Length<12||secret.Length>96)throw new ArgumentException();
+        if(secret.Trim().Length<6||secret.Length>96)throw new ArgumentException();
         var salt=new byte[16];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(salt);
         var data=new byte[48];salt.CopyTo(data,0);Derive(secret,salt).CopyTo(data,16);
         Store("key",data);
     }
     static bool Match(string text){
         var data=Load("key");
-        if(data==null||text.Length<12||text.Length>96)return false;
+        if(data==null||text.Length<6||text.Length>96)return false;
         var salt=new byte[16];Array.Copy(data,salt,16);
         var value=Derive(text,salt);int diff=0;
         for(int i=0;i<32;i++)diff|=data[i+16]^value[i];
         return diff==0;
     }
+    public static void Forget(IPAddress ip){File.Delete(Path.Combine(Root,"peer-"+ip));}
     public static string PinFor(IPAddress ip){
         var pin=Load("peer-"+ip);
         return pin==null?"":Encoding.ASCII.GetString(pin);
@@ -103,10 +107,11 @@ sealed class Session : IDisposable {
     void Attach(TcpClient socket){
         lock(gate){
             if(Closed){socket.Close();throw new ObjectDisposedException("session");}
-            Socket=socket;socket.NoDelay=true;socket.ReceiveTimeout=12000;socket.SendTimeout=8000;
+            Socket=socket;socket.NoDelay=true;socket.ReceiveTimeout=85000;socket.SendTimeout=8000;
         }
     }
     public void Listen(IPAddress ip,IPAddress mask){
+        if(DateTime.UtcNow<RetryAfter)throw new AuthenticationException();
         lock(gate){
             if(Closed)throw new ObjectDisposedException("session");
             Listener=new TcpListener(ip,Port);Listener.ExclusiveAddressUse=true;Listener.Start(2);
@@ -125,6 +130,7 @@ sealed class Session : IDisposable {
         tls.AuthenticateAsServer(Certificate,false,SslProtocols.Tls12,false);
         var nonce=new byte[32];
         using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
+        Socket.ReceiveTimeout=85000;
         var challenge="ClearLink/2/controller/"+Fingerprint(Certificate.RawData)+"/"+Convert.ToBase64String(nonce);
         Send(challenge);
         var p=Read().Split('|');
@@ -140,8 +146,10 @@ sealed class Session : IDisposable {
             var stored=Load("trust-"+Proof);
             Known=stored!=null&&Configured&&Encoding.ASCII.GetString(stored)==Fingerprint(Load("key"));
             if(!Known&&!Match(Encoding.UTF8.GetString(Convert.FromBase64String(p[3])))){
+                if(++failures>=3){RetryAfter=DateTime.UtcNow.AddSeconds(30);failures=0;}
                 Send("denied");throw new AuthenticationException();
             }
+            failures=0;
             Remote=Remote||p[4]=="wan";
         }
         Socket.ReceiveTimeout=100000;
@@ -153,10 +161,15 @@ sealed class Session : IDisposable {
         sock.EndConnect(ar);
         tls=new SslStream(sock.GetStream(),false,delegate(object o,X509Certificate cert,X509Chain chain,SslPolicyErrors err){
             if(cert==null)return false;
-            using(var x=new X509Certificate2(cert))
-                return x.NotBefore<=DateTime.Now&&x.NotAfter>=DateTime.Now&&Short(Fingerprint(x.RawData))==pin;
+            using(var x=new X509Certificate2(cert)){
+                if(x.NotBefore>DateTime.Now||x.NotAfter<DateTime.Now)return false;
+                var found=Short(Fingerprint(x.RawData));
+                if(pin.Length==0&&VerifyFirst!=null&&VerifyFirst(found))pin=found;
+                return found==pin;
+            }
         });
         tls.AuthenticateAsClient("ClearLink",null,SslProtocols.Tls12,false);
+        if(pin.Length!=32||Short(Fingerprint(tls.RemoteCertificate.GetRawCertData()))!=pin)throw new AuthenticationException();
         var challenge=Read();
         if(!challenge.StartsWith("ClearLink/2/controller/"+Fingerprint(tls.RemoteCertificate.GetRawCertData())+"/",StringComparison.Ordinal)||challenge.Length>160)throw new IOException();
         using(var key=Certificate.GetRSAPrivateKey()){
