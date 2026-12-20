@@ -30,6 +30,11 @@ class Main : Activity() {
     private lateinit var start: Button
     private lateinit var address: EditText
     private lateinit var pass: EditText
+    private lateinit var tail: RadioButton
+    private fun tailIP(ip:String):Boolean {
+        val b=ip.split('.')
+        return b.size==4&&b[0]=="100"&&(b[1].toIntOrNull()?:0) in 64..127
+    }
     private lateinit var wan: RadioButton
     private val memory by lazy { getSharedPreferences("trusted",MODE_PRIVATE) }
     private var verifyDialog: android.app.AlertDialog?=null
@@ -76,10 +81,11 @@ class Main : Activity() {
         }
         val modes=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
         val local=RadioButton(this).apply{id=View.generateViewId();text="局域网";setTextColor(ink)}
-        val remote=RadioButton(this).apply{id=View.generateViewId();text="异地直连";setTextColor(ink)}
-        for(item in listOf(local,remote))modes.addView(item,RadioGroup.LayoutParams(0,dp(44),1f))
+        val remote=RadioButton(this).apply{id=View.generateViewId();text="手动";setTextColor(ink)}
+        tail=RadioButton(this).apply{id=View.generateViewId();text="异地";setTextColor(teal)}
+        for(item in listOf(local,tail,remote))modes.addView(item,RadioGroup.LayoutParams(0,dp(48),1f))
         wan=remote
-        modes.check(if(memory.getBoolean("wan",false))remote.id else local.id)
+        modes.check(if(memory.getBoolean("tail",false))tail.id else if(memory.getBoolean("wan",false))remote.id else local.id)
         row(modes,0)
         caption("电脑地址",16)
         address=EditText(this).apply {
@@ -87,6 +93,19 @@ class Main : Activity() {
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine=true;row(this,7)
         }
+        val help=TextView(this).apply{setTextColor(teal);textSize=13f}
+        row(help,8)
+        fun explain(){
+            help.text=when{
+                tail.isChecked->"两端连接同一 Tailscale 网络，填写电脑清联显示的 100.x 地址。点此下载 Tailscale。"
+                remote.isChecked->"仅用于已可达的手动 IPv4 地址。"
+                else->"同一 Wi-Fi 填 WLAN 地址，使用手机流量请选择「异地」。"
+            }
+            help.setOnClickListener(if(tail.isChecked) View.OnClickListener {
+                runCatching{startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://tailscale.com/download/android")))}
+            } else null)
+        }
+        modes.setOnCheckedChangeListener{_,_->explain()};explain()
         caption("访问密钥",18)
         pass=EditText(this).apply {
             hint="至少 6 位，已配对可留空"
@@ -126,12 +145,13 @@ class Main : Activity() {
             ips.forEach{ip->
                 val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
                 val mode=memory.getBoolean("mode-"+ip,false)
+                val vpn=memory.getBoolean("tail-"+ip,false)
                 val device=Button(this).apply{
-                    text=ip+"   ·   "+if(mode)"异地" else "局域网";setTextColor(ink)
+                    text=ip+"   ·   "+if(vpn)"Tailscale" else if(mode)"手动" else "局域网";setTextColor(ink)
                     background=rounded(Color.WHITE,Color.LTGRAY)
                     setOnClickListener{
                         if(session==null){
-                            address.setText(ip);pass.text.clear();modes.check(if(mode)remote.id else local.id)
+                            address.setText(ip);pass.text.clear();modes.check(if(vpn)tail.id else if(mode)remote.id else local.id)
                             status.text="已选择配对设备，点「连接电脑」即可重连。"
                             home.smoothScrollTo(0,0)
                         }
@@ -145,7 +165,7 @@ class Main : Activity() {
                         android.app.AlertDialog.Builder(this@Main).setTitle("忘记 "+ip+"？")
                         .setMessage("下次连接需要重新核对图案。要撤销信任，请在被控端改密。")
                         .setNegativeButton("取消",null).setPositiveButton("忘记"){_,_->
-                            memory.edit().remove("pin-"+ip).remove("mode-"+ip).apply()
+                            memory.edit().remove("pin-"+ip).remove("mode-"+ip).remove("tail-"+ip).apply()
                             if(address.text.toString()==ip){address.text.clear();pass.text.clear()}
                             if(memory.getString("last","")==ip)memory.edit().remove("last").apply()
                             refresh()
@@ -158,7 +178,7 @@ class Main : Activity() {
         refresh()
         refreshHistory={refresh();local.isEnabled=true}
         localButton=local
-        label("同一 Wi-Fi 请填电脑 WLAN 地址，勿填 WSL 虚拟地址。异地需已有可达路径。",13,18)
+        label("异地连接期间请保持 Tailscale 开启。离开清联会断开当前画面。",13,18)
     }
     private lateinit var localButton:RadioButton
     private var refreshHistory:()->Unit={}
@@ -168,16 +188,17 @@ class Main : Activity() {
         val key=memory.getString("pin-"+ip,"").orEmpty()
         if(bytes.size!=4||bytes.any {it !in 0..255}||bytes.joinToString(".")!=ip||
             bytes[0] !in 1..223||bytes[0]==127||(bytes[0]==169&&bytes[1]==254)||
-            (!wan.isChecked&&!InetAddress.getByAddress(bytes.map {it.toByte()}.toByteArray()).isSiteLocalAddress)){
+            (!wan.isChecked&&!tail.isChecked&&!InetAddress.getByAddress(bytes.map {it.toByte()}.toByteArray()).isSiteLocalAddress)){
             status.text="请检查 IPv4 地址和连接模式";return
         }
+        if(tail.isChecked&&!tailIP(ip)){status.text="请填电脑的 Tailscale 地址，不能填 WLAN 或 WSL 地址";return}
         if((key.isEmpty()||pass.text.isNotEmpty())&&pass.text.toString().trim().length<6){
             status.text="访问密钥至少 6 位";return
         }
         start.text="断开";address.isEnabled=false;status.text="正在连接 $ip · TCP 47936…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val link=Link(ip,key,pass.text.toString(),wan.isChecked)
-        pass.text.clear();pass.isEnabled=false;wan.isEnabled=false;localButton.isEnabled=false
+        val link=Link(ip,key,pass.text.toString(),wan.isChecked||tail.isChecked,tail.isChecked)
+        pass.text.clear();pass.isEnabled=false;tail.isEnabled=false;wan.isEnabled=false;localButton.isEnabled=false
         session=link
         Thread {link.run()}.start()
     }
@@ -187,7 +208,7 @@ class Main : Activity() {
         view?.let {root.removeView(it);it.destroy()};view=null
         home.visibility=View.VISIBLE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        wan.isEnabled=true;pass.isEnabled=true;status.text=reason;start.text="重新连接";address.isEnabled=true;verifyDialog?.dismiss();verifyDialog=null;refreshHistory()
+        tail.isEnabled=true;wan.isEnabled=true;pass.isEnabled=true;status.text=reason;start.text="重新连接";address.isEnabled=true;verifyDialog?.dismiss();verifyDialog=null;refreshHistory()
     }
     override fun onStop(){if(session!=null)stop("已离开应用，连接关闭");super.onStop()}
     @Deprecated("system back")
@@ -230,7 +251,7 @@ class Main : Activity() {
 
     private fun hash(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02X".format(it)}
     private fun b64(b:ByteArray)=Base64.encodeToString(b,Base64.NO_WRAP)
-    private inner class Link(val ip:String,var key:String,var secret:String,val remote:Boolean){
+    private inner class Link(val ip:String,var key:String,var secret:String,val remote:Boolean,val vpn:Boolean){
         var tcp=false
         private val raw=Socket()
         private val closed=AtomicBoolean()
@@ -287,7 +308,7 @@ class Main : Activity() {
             return result.await(65,java.util.concurrent.TimeUnit.SECONDS)&&confirmed.get()&&!closed.get()
         }
         fun run(){
-            var phase=if(remote)"无法连接，请检查 TCP 47936、路由与电脑等待状态" else "未连到 $ip 端口 47936，请用电脑 WLAN 地址，检查同一 Wi-Fi、访客隔离和等待状态"
+            var phase=if(vpn)"请检查两端 Tailscale 已连接同一网络、电脑已等待及 TCP 47936 权限" else if(remote)"无法连接，请检查 TCP 47936、路由与电脑等待状态" else "未连到 $ip 端口 47936，请用电脑 WLAN 地址，检查同一 Wi-Fi、访客隔离和等待状态"
             try{
                 val trust=object:X509TrustManager{
                     override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
@@ -305,6 +326,10 @@ class Main : Activity() {
                 raw.tcpNoDelay=true;raw.soTimeout=12000
                 raw.connect(InetSocketAddress(InetAddress.getByName(ip),47936),8000)
                 phase="设备身份未确认，请检查设备与时间。身份变更时请先核实来源。"
+                if(vpn){
+                    phase="连接没有使用 Tailscale 地址，请检查手机 VPN"
+                    require(tailIP(raw.localAddress.hostAddress.orEmpty()))
+                }
                 ui{status.text="已连到电脑，正在核对身份…"}
                 val tls=ctx.socketFactory.createSocket(raw,ip,47936,true) as SSLSocket
                 tls.enabledProtocols=arrayOf("TLSv1.2");tls.startHandshake()
@@ -337,7 +362,7 @@ class Main : Activity() {
                 if(offer=="denied"){phase="密钥不正确或信任已撤销，请重新输入";return ui{stop(phase)}}
                 tcp=offer=="direct2"
                 require(tcp||(!remote&&offer.startsWith("sdp:")))
-                memory.edit().putString("pin-"+ip,key).putString("last",ip).putBoolean("wan",remote).putBoolean("mode-"+ip,remote).apply()
+                memory.edit().putString("pin-"+ip,key).putString("last",ip).putBoolean("wan",remote).putBoolean("tail",vpn).putBoolean("tail-"+ip,vpn).putBoolean("mode-"+ip,remote).apply()
                 ui{show(this,offer.drop(4))}
                 tls.soTimeout=15000
                 phase="电脑端已断开，或网络不可达"

@@ -24,6 +24,13 @@ sealed partial class Window {
     }
     async Task Exercise(){
         Console.WriteLine("Default interface "+((Lan)lan.SelectedItem).Label);
+        tail.Checked=true;
+        if(!keep.Enabled||fast.Enabled)throw new Exception("Wrong Tailscale controls");
+        foreach(Lan item in lan.Items)if(!Session.TailAddress(item.IP))throw new Exception("Unexpected fallback");
+        wan.Checked=true;
+        if(keep.Enabled)throw new Exception("Manual WAN should require confirmation");
+        local.Checked=true;
+        Console.WriteLine("PASS Tailscale selection and manual mode restrictions");
         lan.Items.Add(new Lan{IP=IPAddress.Loopback,Mask=IPAddress.Parse("255.0.0.0"),Label="fixture"});
         lan.SelectedIndex=lan.Items.Count-1;
         keep.Checked=true;start.PerformClick();

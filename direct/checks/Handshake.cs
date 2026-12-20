@@ -3,9 +3,10 @@ using System.Threading.Tasks;
 using System.Net;
 namespace ClearLink {
 class Handshake {
- static void Pair(bool known,bool deny,bool restricted=false){
+ static void Pair(bool known,bool deny,bool restricted=false,bool remote=false){
     using(var a=new Session(true))
     using(var b=new Session(false)){
+        a.Remote=b.Remote=remote;
         a.Certificate=Session.Identity();b.Certificate=Session.Identity();
         if(restricted)a.RequiredProof=deny?new string('0',64):Session.Fingerprint(b.Certificate.RawData);
         var task=Task.Run(()=>{try{
@@ -27,8 +28,14 @@ class Handshake {
  static void Main(){
     Session.Root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N"));
     try{Session.SetKey("12345");throw new Exception();}catch(ArgumentException){}
+    foreach(var addr in new[]{"100.64.0.0","100.127.255.255"})
+        if(!Session.TailAddress(IPAddress.Parse(addr)))throw new Exception();
+    foreach(var addr in new[]{"100.63.255.255","100.128.0.0","192.168.1.1","::1"})
+        if(Session.TailAddress(IPAddress.Parse(addr)))throw new Exception();
     Session.SetKey("623942");
     Pair(false,true);Pair(false,false);Pair(true,false);Pair(true,true,true);Pair(true,false,true);
+    Pair(true,false,true,true);
+    Console.WriteLine("PASS address range boundaries and WAN handshake over loopback");
     Session.SetKey("new-local-fixture");
     Pair(false,true);
     Pair(false,true);Pair(false,true);

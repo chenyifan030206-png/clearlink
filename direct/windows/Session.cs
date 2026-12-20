@@ -19,7 +19,13 @@ sealed class Session : IDisposable {
     public volatile bool Closed;
     public readonly bool Host;
     public string Peer, Device, Proof="", Secret="";
-    public bool Remote, Known, Tcp;
+    public bool Remote, Known, Tcp, Tail;
+    public IPAddress LocalTail;
+    public static bool TailAddress(IPAddress ip){
+        if(ip==null)return false;
+        var b=ip.GetAddressBytes();
+        return b.Length==4&&b[0]==100&&b[1]>=64&&b[1]<=127;
+    }
     public Action Listening,Accepted;
     public string RequiredProof;
     public Func<string,bool> VerifyFirst;
@@ -123,6 +129,7 @@ sealed class Session : IDisposable {
         Listener.Stop();
         Attach(sock);
         var addr=((IPEndPoint)sock.Client.RemoteEndPoint).Address;
+        if(Tail&&(!Remote||!TailAddress(ip)||!TailAddress(addr)))throw new IOException();
         if(!Remote&&!Private(addr))throw new IOException();
         for(int i=0;!Remote&&i<4;i++){
             var m=mask.GetAddressBytes()[i];
@@ -163,6 +170,10 @@ sealed class Session : IDisposable {
     }
     public void Dial(IPAddress ip,string pin){
         var sock=new TcpClient(AddressFamily.InterNetwork);Attach(sock);Peer=ip.ToString();
+        if(Tail){
+            if(!Remote||!TailAddress(ip)||!TailAddress(LocalTail))throw new IOException();
+            sock.Client.Bind(new IPEndPoint(LocalTail,0));
+        }
         var ar=sock.BeginConnect(ip,Port,null,null);
         if(!ar.AsyncWaitHandle.WaitOne(8000))throw new IOException();
         sock.EndConnect(ar);

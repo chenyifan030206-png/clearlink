@@ -41,7 +41,8 @@ sealed class Window : Form {
     readonly CheckBox keep=new CheckBox{AutoSize=true},fast=new CheckBox{AutoSize=true};
     bool standby,resumeInput;
     string trusted;
-    readonly CheckBox wan=new CheckBox{AutoSize=true};
+    readonly RadioButton local=new RadioButton{AutoSize=true,Checked=true},tail=new RadioButton{AutoSize=true},wan=new RadioButton{AutoSize=true};
+    bool RemoteMode {get{return tail.Checked||wan.Checked;}}
     readonly TextBox localKey=new TextBox{UseSystemPasswordChar=true,MaxLength=96},access=new TextBox{UseSystemPasswordChar=true,MaxLength=96};
     readonly Button save=new Button();
     readonly TextBox target=new TextBox();
@@ -135,7 +136,9 @@ sealed class Window : Form {
         };
         Put(home,brand,34,16,44,44,"");
         Put(home,new Label{Font=new Font(Font.FontFamily,18,FontStyle.Bold)},91,19,405,42,"清联   ClearLink");
-        Put(home,wan,616,27,220,30,"异地直连   /   手动 IPv4");
+        Put(home,local,420,27,90,30,"局域网");
+        Put(home,tail,523,27,185,30,"异地 · Tailscale");
+        Put(home,wan,704,27,138,30,"手动 IPv4");
         var left=new Panel{BackColor=Color.White};
         var right=new Panel{BackColor=Color.White};
         Put(home,left,34,77,390,460,"");
@@ -150,8 +153,8 @@ sealed class Window : Form {
         Put(left,save,24,241,340,38,"");Style(save,Session.Configured?"更换密钥并撤销信任":"保存访问密钥",340,ink);
         Put(left,keep,24,291,340,28,"保持被控 · 仅本次授权设备可重连");
         Put(left,fast,24,321,340,28,"高速画面与声音 · WebRTC");
-        keep.CheckedChanged+=(o,e)=>{if(keep.Checked)fast.Checked=false;fast.Enabled=!wan.Checked&&!keep.Checked;};
-        wan.CheckedChanged+=(o,e)=>{if(wan.Checked)keep.Checked=fast.Checked=false;fast.Enabled=keep.Enabled=!wan.Checked;};
+        keep.CheckedChanged+=(o,e)=>{if(keep.Checked)fast.Checked=false;fast.Enabled=!RemoteMode&&!keep.Checked;};
+
         Put(left,start,24,358,340,38,"");Style(start,"等待连接",340,jade);
         Put(left,detail,24,404,350,54,"");
         detail.ForeColor=jade;
@@ -173,7 +176,7 @@ sealed class Window : Form {
         Put(right,code,16,56,358,78,"");code.TextAlign=ContentAlignment.MiddleCenter;code.BackColor=Color.White;
         Put(right,qr,123,145,144,144,"");
         Put(right,approve,24,312,340,38,"");Style(approve,"确认共享",340,jade);
-        Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"保持被控仅限局域网，持续共享最多 4 小时  ·  Ctrl + Shift + F12 急停  ·  锁屏即停止");
+        Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"局域网和 Tailscale 可保持被控，最多 4 小时  ·  Ctrl + Shift + F12 急停  ·  锁屏即停止");
         lan.SelectedIndexChanged+=(s,e)=>{
             var net=lan.SelectedItem as Lan;
             if(net!=null)address.Text=net.IP.ToString();
@@ -191,15 +194,14 @@ sealed class Window : Form {
             try{Session.SetKey(localKey.Text);localKey.Clear();detail.Text="密钥已设置";save.Text="更换密钥并撤销信任";status.Text="密钥已保存 · 已清除旧授权";}
             catch{status.Text="密钥保存失败，请输入至少 6 位";}
         };
-        foreach(var a in NetworkInterface.GetAllNetworkInterfaces().Where(x=>x.OperationalStatus==OperationalStatus.Up).OrderByDescending(x=>x.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork&&!g.Address.Equals(IPAddress.Any)))
-            .ThenByDescending(x=>x.NetworkInterfaceType==NetworkInterfaceType.Wireless80211).ThenBy(x=>x.Name)){
-            foreach(var u in a.GetIPProperties().UnicastAddresses){
-                if(u.Address.AddressFamily==AddressFamily.InterNetwork && Session.Endpoint(u.Address))
-                    lan.Items.Add(new Lan{IP=u.Address,Mask=u.IPv4Mask,Label=a.Name+(a.Name.IndexOf("WSL",StringComparison.OrdinalIgnoreCase)>=0||a.Name.StartsWith("VMware")?"（虚拟 · 手机勿选）":"")});
-            }
-        }
-        if(lan.Items.Count>0)lan.SelectedIndex=0;
-        foreach(Lan item in lan.Items)if(Session.Private(item.IP)){lan.SelectedItem=item;break;}
+        foreach(var mode in new[]{local,tail,wan})mode.CheckedChanged+=(o,e)=>{
+            if(!((RadioButton)o).Checked||current!=null)return;
+            keep.Checked=fast.Checked=false;
+            keep.Enabled=!wan.Checked;fast.Enabled=!RemoteMode;
+            Networks();
+            status.Text=tail.Checked?"异地共享 · 两端需登录同一个 Tailscale 网络":"请选择电脑地址";
+        };
+        Networks();
         stop.Click+=(s,e)=>Finish("已断开");mouse.Click+=(s,e)=>{if(full&&active)Grant(!allowed);};
         start.Click+=(s,e)=>Begin(true);dial.Click+=(s,e)=>Begin(false);
         approve.Click+=(s,e)=>{if(current!=null&&current.Host&&sessionReady&&!approved){try{current.Remember();approved=true;ShowPage(current);}catch{Finish("无法保存设备身份");}}};
@@ -213,6 +215,9 @@ sealed class Window : Form {
             if(current==null)return;
             if(DateTime.UtcNow>limit){Finish("会话超时");return;}
             if(current.Host&&(!Desktop()|| (active&&screen!=Screen.PrimaryScreen.Bounds))){Finish("屏幕状态变化，已停止");return;}
+            if(current.Tail&&current.Host&&!TailConnected()){
+                Finish("Tailscale 已断开，请重新连接后再共享");return;
+            }
             if(standby&&trusted!=null&&(screen!=Screen.PrimaryScreen.Bounds||WindowState==FormWindowState.Minimized)){Finish("共享状态已变更");return;}
             if(resumeInput&&(Moved()||Screen.AllScreens.Length!=1))resumeInput=false;
             if(active&&allowed&&(Moved()||Screen.AllScreens.Length!=1||WindowState==FormWindowState.Minimized))Grant(false);
@@ -222,6 +227,34 @@ sealed class Window : Form {
         FormClosed+=(s,e)=>{
             timer.Stop();SystemEvents.SessionSwitch-=Switch;UnregisterHotKey(Handle,1);UnregisterHotKey(Handle,2);Finish("已退出");
         };
+    }
+    bool TailConnected(){
+        var selected=lan.SelectedItem as Lan;
+        try{
+            return selected!=null&&NetworkInterface.GetAllNetworkInterfaces().Any(n=>IsTail(n)&&n.OperationalStatus==OperationalStatus.Up&&
+                n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.Equals(selected.IP)));
+        }catch(NetworkInformationException){return false;}
+    }
+    static bool IsTail(NetworkInterface a){
+        return a.Name.Equals("Tailscale",StringComparison.OrdinalIgnoreCase)||a.Description.IndexOf("Tailscale",StringComparison.OrdinalIgnoreCase)>=0;
+    }
+    void Networks(){
+        lan.Items.Clear();address.Text="";
+        foreach(var a in NetworkInterface.GetAllNetworkInterfaces().Where(x=>x.OperationalStatus==OperationalStatus.Up).OrderByDescending(x=>x.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork&&!g.Address.Equals(IPAddress.Any)))
+            .ThenByDescending(x=>x.NetworkInterfaceType==NetworkInterfaceType.Wireless80211).ThenBy(x=>x.Name)){
+            if(IsTail(a)!=tail.Checked)continue;
+            foreach(var u in a.GetIPProperties().UnicastAddresses){
+                if(u.Address.AddressFamily==AddressFamily.InterNetwork && Session.Endpoint(u.Address)&&(!tail.Checked||Session.TailAddress(u.Address)))
+                    lan.Items.Add(new Lan{IP=u.Address,Mask=u.IPv4Mask,Label=a.Name+(a.Name.IndexOf("WSL",StringComparison.OrdinalIgnoreCase)>=0||a.Name.StartsWith("VMware")?"（虚拟 · 手机勿选）":"")});
+            }
+        }
+        if(lan.Items.Count>0)lan.SelectedIndex=0;
+        foreach(Lan item in lan.Items)if(Session.Private(item.IP)){lan.SelectedItem=item;break;}
+        lan.Enabled=hot&&lan.Items.Count>0;
+        start.Enabled=hot&&(tail.Checked||lan.Items.Count>0);
+        start.Text=tail.Checked&&lan.Items.Count==0?"检测 Tailscale 连接":"等待连接";
+        detail.Text=tail.Checked?(lan.Items.Count==0?"请安装并登录 Tailscale，再点检测。":"手机选「异地」，输入上方 100.x 地址。"):
+            wan.Checked?"需已有可达路由，不能用此模式保持被控。":"手机请用 WLAN 地址，勿选 WSL。";
     }
     void Switch(object o,SessionSwitchEventArgs e){
         if(e.Reason!=SessionSwitchReason.SessionUnlock && !IsDisposed)BeginInvoke((Action)(()=>Finish("桌面会话变化")));
@@ -285,7 +318,7 @@ sealed class Window : Form {
         lastCursor=Cursor.Position;
     }
     void Finish(string reason){
-        standby=resumeInput=false;trusted=null;keep.Checked=false;keep.Enabled=fast.Enabled=!wan.Checked;
+        standby=resumeInput=false;trusted=null;keep.Checked=false;keep.Enabled=!wan.Checked;fast.Enabled=!RemoteMode;
         var old=current;current=null;active=allowed=full=sessionReady=approved=false;pending=null;sequence=0;
         if(old!=null)old.Dispose();
         if(web!=null){web.Dispose();web=null;}
@@ -294,31 +327,41 @@ sealed class Window : Form {
             compact=false;MinimumSize=new Size(890,680);Bounds=normal;
         }
         home.Visible=true;stop.Visible=mouse.Visible=approve.Visible=false;
-        localKey.Enabled=save.Enabled=access.Enabled=wan.Enabled=true;access.Clear();
-        lan.Enabled=start.Enabled=hot&&lan.Items.Count>0;dial.Enabled=target.Enabled=true;
+        localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=true;access.Clear();
+        lan.Enabled=hot&&lan.Items.Count>0;start.Enabled=hot&&(lan.Items.Count>0||tail.Checked);dial.Enabled=target.Enabled=true;
         qr.Visible=false;
         if(qr.Image!=null){qr.Image.Dispose();qr.Image=null;}
-        Pairing(false);code.Text="";detail.Text=Session.Configured?"手机请用 WLAN 地址，勿选 WSL。":"先保存本机密钥，才能接受连接。";status.Text=reason;
+        Pairing(false);code.Text="";if(!tail.Checked)detail.Text=Session.Configured?"手机请用 WLAN 地址，勿选 WSL。":"先保存本机密钥，才能接受连接。";status.Text=reason;
     }
     async void Begin(bool host){
         if(current!=null)return;
+        if(tail.Checked){
+            Networks();
+            if(lan.Items.Count==0){
+                status.Text="未检测到 Tailscale 网络 · 登录后再点检测";
+                if(MessageBox.Show("需要两端安装并登录 Tailscale。打开 Windows 官方下载页？","异地连接",MessageBoxButtons.YesNo)==DialogResult.Yes){
+                    try{System.Diagnostics.Process.Start("https://tailscale.com/download/windows");}catch{status.Text="请访问 tailscale.com/download/windows";}
+                }
+                return;
+            }
+        }
         var network=lan.SelectedItem as Lan;IPAddress ip=null;
         var key="";
         if(!host&&IPAddress.TryParse(target.Text.Trim(),out ip)&&key.Length==0&&Session.Endpoint(ip)){
             try{key=Session.PinFor(ip);}catch{status.Text="本地记录不可读，请核实设备后忘记此地址";return;}
         }
         if(host&&!Session.Configured){status.Text="请先设置访问密钥";return;}
-        if(!host&&(ip==null&&!IPAddress.TryParse(target.Text.Trim(),out ip)||!Session.Endpoint(ip)||(!wan.Checked&&!Session.Private(ip))||ip.ToString()!=target.Text.Trim())){
+        if(!host&&(ip==null&&!IPAddress.TryParse(target.Text.Trim(),out ip)||!Session.Endpoint(ip)||(!RemoteMode&&!Session.Private(ip))||(tail.Checked&&!Session.TailAddress(ip))||ip.ToString()!=target.Text.Trim())){
             status.Text="请检查 IPv4 地址与连接模式";return;
         }
         if(host&&(network==null||!hot))return;
-        if(host&&!wan.Checked&&!Session.Private(network.IP)){status.Text="局域网模式请选择私网网卡";return;}
+        if(host&&!RemoteMode&&!Session.Private(network.IP)){status.Text="局域网模式请选择私网网卡";return;}
         if(host&&Session.RetryAfter>DateTime.UtcNow){status.Text="密钥连续错误，请在 30 秒后重试";return;}
         if(!host&&((key.Length==0&&access.Text.Length==0)||(access.Text.Length>0&&access.Text.Trim().Length<6))){status.Text="请输入至少 6 位的访问密钥";return;}
         standby=host&&keep.Checked&&!wan.Checked;
         keep.Enabled=fast.Enabled=false;
-        var c=new Session(host){Remote=wan.Checked,Tcp=wan.Checked||(host&&!fast.Checked),Secret=host?"":access.Text};current=c;code.Text="正在建立加密连接…";c.VerifyFirst=fp=>Verify(c,fp);Pairing(true);
-        localKey.Enabled=save.Enabled=access.Enabled=wan.Enabled=false;
+        var c=new Session(host){Remote=RemoteMode,Tail=tail.Checked,LocalTail=tail.Checked?network.IP:null,Tcp=RemoteMode||(host&&!fast.Checked),Secret=host?"":access.Text};current=c;code.Text="正在建立加密连接…";c.VerifyFirst=fp=>Verify(c,fp);Pairing(true);
+        localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=false;
         lan.Enabled=start.Enabled=dial.Enabled=target.Enabled=false;stop.Visible=true;
         status.Text="正在读取本机身份…";limit=DateTime.UtcNow.AddSeconds(100);
         try{
@@ -395,7 +438,7 @@ sealed class Window : Form {
         var net=(Lan)lan.SelectedItem;
         if(active)resumeInput=allowed&&!Moved();
         active=allowed=false;mouse.Visible=false;sequence=0;
-        var c=new Session(true){Tcp=true,RequiredProof=trusted};
+        var c=new Session(true){Tcp=true,Tail=tail.Checked,Remote=tail.Checked,RequiredProof=trusted};
         current=c;old.Dispose();
         status.Text="画面共享仍在继续 · 正在恢复等待";
         try{
