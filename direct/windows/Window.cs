@@ -50,13 +50,15 @@ sealed class Window : Form {
     readonly TextBox target=new TextBox();
     readonly Label status=new Label(),code=new Label();
     readonly Button start=new Button(),dial=new Button(),approve=new Button(),stop=new Button(),mouse=new Button();
-    readonly FlowLayoutPanel bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=55,BackColor=Color.FromArgb(25,47,72)};
+    readonly FlowLayoutPanel bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=55,WrapContents=false,BackColor=Color.FromArgb(25,47,72)};
     readonly Timer timer=new Timer{Interval=500};
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     WebView2 web;
     Session current;
-    DateTime limit,lastInput;
+    DateTime lastInput;
+    DateTime? setupDeadline;
     Rectangle screen,normal;
+    Size normalMinimum;
     bool compact;
     bool control,hot,active,allowed,full,sessionReady,approved;
     int sequence;
@@ -111,7 +113,7 @@ sealed class Window : Form {
         item.SetBounds(x,y,w,h);item.Text=title;parent.Controls.Add(item);
     }
     void Hint(Control parent,int y,string text){
-        Put(parent,new Label{ForeColor=Color.FromArgb(71,93,111)},24,y,268,26,text);
+        Put(parent,new Label{ForeColor=Color.FromArgb(71,93,111)},24,y,266,24,text);
     }
     void Field(Panel panel,TextBox box,int y){
         var border=new Panel{BackColor=Color.FromArgb(228,237,242)};
@@ -131,9 +133,12 @@ sealed class Window : Form {
         Controls.Add(home);Controls.Add(bar);
         Style(stop,"立即断开",112,Color.FromArgb(170,48,67));
         Style(mouse,"暂停操作",120,Color.FromArgb(36,95,125));
-        status.Size=new Size(515,50);status.ForeColor=Color.White;status.TextAlign=ContentAlignment.MiddleLeft;
+        status.AutoEllipsis=true;status.Size=new Size(515,50);status.ForeColor=Color.White;status.TextAlign=ContentAlignment.MiddleLeft;
         status.Margin=new Padding(20,1,0,0);
         bar.Controls.AddRange(new Control[]{status,stop,mouse});
+        bar.SizeChanged+=(s,e)=>FitBar();
+        stop.VisibleChanged+=(s,e)=>FitBar();
+        mouse.VisibleChanged+=(s,e)=>FitBar();
         var brand=new Panel{BackColor=jade};
         brand.Paint+=(s,e)=>{
             var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -143,7 +148,7 @@ sealed class Window : Form {
             }
         };
         Put(home,brand,34,16,44,44,"");
-        Put(home,new Label{Font=new Font(Font.FontFamily,18,FontStyle.Bold)},91,19,405,42,"清联   ClearLink");
+        Put(home,new Label{Font=new Font(Font.FontFamily,18,FontStyle.Bold)},91,19,305,42,"清联   ClearLink");
         Put(home,local,420,27,90,30,"局域网");
         Put(home,tail,523,27,185,30,"异地 · Tailscale");
         Put(home,wan,704,27,138,30,"手动 IPv4");
@@ -159,7 +164,7 @@ sealed class Window : Form {
         Hint(left,161,"本机访问密钥    ·    至少 6 位");
         Field(left,localKey,188);
         Put(left,save,24,241,340,38,"");Style(save,Session.Configured?"更换密钥并撤销信任":"保存访问密钥",340,ink);
-        Put(left,keep,24,291,340,28,"保持被控 · 仅本次授权设备可重连");
+        Put(left,keep,24,291,340,28,"保持被控 · 允许原设备重连");
         Put(left,fast,24,321,340,28,"高速画面与声音 · WebRTC");
         keep.CheckedChanged+=(o,e)=>{if(keep.Checked)fast.Checked=false;fast.Enabled=!RemoteMode&&!keep.Checked;};
 
@@ -171,7 +176,7 @@ sealed class Window : Form {
             bool requested=keep.Checked;
             tail.Checked=true;keep.Checked=requested;Begin(true);
         };
-        Put(left,detail,24,404,350,54,"");
+        Put(left,detail,24,405,340,50,"");
         detail.ForeColor=jade;
         Hint(right,70,"电脑地址");
         Field(right,target,100);
@@ -187,12 +192,12 @@ sealed class Window : Form {
             eye.CheckedChanged+=(o,e)=>field.UseSystemPasswordChar=!eye.Checked;
             field.TextChanged+=(o,e)=>{if(field.TextLength==0)eye.Checked=false;};
         }
-        Put(right,new Label{ForeColor=Color.SlateGray},24,355,340,85,"手机扫码可自动填写地址和连接方式。\n请勿向陌生人提供访问密钥。");
+        Put(right,new Label{ForeColor=Color.SlateGray},24,355,340,80,"手机扫码可自动填写地址和连接方式。\n请勿向陌生人提供访问密钥。");
         Put(right,code,16,12,358,72,"");code.TextAlign=ContentAlignment.MiddleCenter;code.BackColor=Color.White;
         Put(right,scan,77,84,236,236,"");
         Put(right,qr,139,327,112,112,"");
         Put(right,approve,24,312,340,38,"");Style(approve,"确认共享",340,jade);
-        Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"局域网和 Tailscale 可保持被控，最多 4 小时  ·  Ctrl + Shift + F12 急停  ·  锁屏即停止");
+        Put(home,new Label{ForeColor=Color.SlateGray},35,554,825,32,"共享无时长上限  ·  仅原授权设备可重连  ·  Ctrl + Shift + F12 急停  ·  锁屏即停止");
         lan.SelectedIndexChanged+=(s,e)=>{
             var net=lan.SelectedItem as Lan;
             if(net!=null)address.Text=net.IP.ToString();
@@ -229,7 +234,7 @@ sealed class Window : Form {
         };
         timer.Tick+=(s,e)=>{
             if(current==null)return;
-            if(DateTime.UtcNow>limit){Finish("会话超时");return;}
+            if(setupDeadline.HasValue&&DateTime.UtcNow>=setupDeadline.Value){Finish("等待连接或确认超时");return;}
             if(current.Host&&(!Desktop()|| (active&&screen!=Screen.PrimaryScreen.Bounds))){Finish("屏幕状态变化，已停止");return;}
             if(current.Tail&&current.Host&&!TailConnected()){
                 Finish("Tailscale 已断开，请重新连接后再共享");return;
@@ -243,6 +248,12 @@ sealed class Window : Form {
         FormClosed+=(s,e)=>{
             timer.Stop();SystemEvents.SessionSwitch-=Switch;UnregisterHotKey(Handle,1);UnregisterHotKey(Handle,2);Finish("已退出");
         };
+    }
+    void FitBar(){
+        int reserved=status.Margin.Horizontal+12;
+        foreach(var b in new[]{stop,mouse})
+            if(b.Visible||compact)reserved+=b.Width+b.Margin.Horizontal;
+        status.Width=Math.Max(1,bar.ClientSize.Width-reserved);
     }
     bool TailConnected(){
         var selected=lan.SelectedItem as Lan;
@@ -292,7 +303,7 @@ sealed class Window : Form {
     void Grant(bool yes){
         allowed=yes;mouse.Visible=full;mouse.Text=yes?"暂停操作":"允许操作";lastCursor=Cursor.Position;
         if(web!=null&&web.CoreWebView2!=null)web.ExecuteScriptAsync("consent("+(yes?"true":"false")+")");
-        if(current!=null)status.Text=(standby?"保持被控 · ":"")+current.Peer+(yes?"   已允许鼠标及文字 · Ctrl + Shift + F12 急停":"   只读 · 已暂停操作");
+        if(current!=null)status.Text=(standby?"保持被控 · ":"")+current.Peer+(yes?"   可操作 · Ctrl + Shift + F12 急停":"   只读 · 已暂停操作");
     }
     bool Moved(){return Math.Abs(Cursor.Position.X-lastCursor.X)>3||Math.Abs(Cursor.Position.Y-lastCursor.Y)>3;}
     [StructLayout(LayoutKind.Explicit,Size=40)]struct KeyEvent {
@@ -334,13 +345,13 @@ sealed class Window : Form {
         lastCursor=Cursor.Position;
     }
     void Finish(string reason){
-        standby=resumeInput=false;trusted=null;keep.Checked=false;keep.Enabled=!wan.Checked;fast.Enabled=!RemoteMode;
+        setupDeadline=null;standby=resumeInput=false;trusted=null;keep.Checked=false;keep.Enabled=!wan.Checked;fast.Enabled=!RemoteMode;
         var old=current;current=null;active=allowed=full=sessionReady=approved=false;pending=null;sequence=0;
         if(old!=null)old.Dispose();
         if(web!=null){web.Dispose();web=null;}
         TopMost=false;
         if(compact){
-            compact=false;MinimumSize=new Size(890,680);Bounds=normal;
+            compact=false;MinimumSize=normalMinimum;Bounds=normal;
         }
         home.Visible=true;stop.Visible=mouse.Visible=approve.Visible=false;
         quick.Enabled=localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=true;access.Clear();
@@ -380,7 +391,7 @@ sealed class Window : Form {
         var c=new Session(host){Remote=RemoteMode,Tail=tail.Checked,LocalTail=tail.Checked?network.IP:null,Tcp=RemoteMode||(host&&!fast.Checked),Secret=host?"":access.Text};current=c;code.Text="正在建立加密连接…";c.VerifyFirst=fp=>Verify(c,fp);Pairing(true);
         quick.Enabled=localKey.Enabled=save.Enabled=access.Enabled=tail.Enabled=local.Enabled=wan.Enabled=false;
         lan.Enabled=start.Enabled=dial.Enabled=target.Enabled=false;stop.Visible=true;
-        status.Text="正在读取本机身份…";limit=DateTime.UtcNow.AddSeconds(100);
+        status.Text="正在读取本机身份…";setupDeadline=DateTime.UtcNow.AddSeconds(100);
         try{
             var cert=await Task.Run(()=>Session.Identity());
             if(c!=current){cert.Dispose();return;}
@@ -403,7 +414,7 @@ sealed class Window : Form {
             code.Text=host?"连接请求   "+c.Peer+"\n请确认来自你信任的设备":"正在连接 "+c.Peer+"\n等待对方批准共享";
             status.Text=host?(c.Known?"已配对 · 请确认本次共享":"密钥已验证 · 请确认对方身份"):"等待共享";
             approve.Text=standby?"允许此设备在共享期间反复连接":c.Known?"允许本次共享":"信任此设备并选择画面";approve.Visible=host;
-            limit=DateTime.UtcNow.AddSeconds(90);
+            setupDeadline=DateTime.UtcNow.AddSeconds(90);
             string msg=await Task.Run(()=>c.Read());
             if(c!=current)return;
             if(msg=="denied"){Finish("访问密钥不正确或已撤销，请重新输入");return;}
@@ -418,12 +429,12 @@ sealed class Window : Form {
     void Watch(Session c,Lan net){
         c.Listening=()=>BeginInvoke((Action)(()=>{
             if(current!=c)return;
-            if(standby&&trusted==null)limit=DateTime.MaxValue;
+            if(standby&&trusted==null)setupDeadline=null;
             status.Text=net.IP+" · TCP 47936 · "+(trusted!=null?"共享中，等待原设备重连":standby?"持续等待首次授权":"等待连接 100 秒");
         }));
         c.Accepted=()=>BeginInvoke((Action)(()=>{
             if(current!=c)return;
-            if(trusted==null)limit=DateTime.UtcNow.AddSeconds(100);
+            if(trusted==null)setupDeadline=DateTime.UtcNow.AddSeconds(100);
             status.Text=(trusted==null?"":"共享中 · ")+"已收到 "+c.Peer+" 的连接 · 正在验证身份";
         }));
     }
@@ -434,7 +445,7 @@ sealed class Window : Form {
     }
     void Lost(Session c,Exception error){
         if(c!=current)return;
-        if(standby&&trusted!=null&&Desktop()&&DateTime.UtcNow<limit&&web!=null){
+        if(standby&&trusted!=null&&Desktop()&&web!=null){
             Rejoin(c);return;
         }
         if(standby&&trusted==null&&!sessionReady&&c.Socket!=null&&Desktop()){
@@ -480,7 +491,7 @@ sealed class Window : Form {
                 return;
             }
             if(current!=c)return;
-            if(!c.Known||c.Proof!=trusted||!Desktop()||DateTime.UtcNow>=limit)throw new IOException();
+            if(!c.Known||c.Proof!=trusted||!Desktop())throw new IOException();
             c.Socket.ReceiveTimeout=15000;
             Transmit(c,"direct2");
             var reply=await Task.Run(()=>c.Read());
@@ -516,18 +527,18 @@ sealed class Window : Form {
                 }else if(msg=="screen"&&c.Host){full=Screen.AllScreens.Length==1;}
                 else if(msg=="connected"||msg=="connected-audio"){
                     active=true;if(full){mouse.Visible=true;mouse.Text="允许操作";}
-                    if(trusted==null)limit=DateTime.UtcNow.AddHours(4);
+                    setupDeadline=null;
                     if(standby)trusted=c.Proof;
-                    status.Text=(standby?"保持被控 · ":"")+c.Peer+(full?" · 只读 · 允许操作将开放鼠标与文字":" · 只读 · 加密直连");
+                    status.Text=(standby?"保持被控 · ":"")+c.Peer+(full?" · 只读 · 可在右侧允许操作":" · 只读 · 加密直连");
                     if(c.Host&&msg.Contains("audio"))TopMost=true;
                     if(resumeInput&&full&&!Moved()&&Screen.AllScreens.Length==1)Grant(true);
                     resumeInput=false;
                     if(c.Host&&!compact&&!msg.Contains("audio")){
                         if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;
-                        normal=Bounds;compact=true;TopMost=true;MinimumSize=Size.Empty;
+                        normal=Bounds;normalMinimum=MinimumSize;compact=true;TopMost=true;MinimumSize=Size.Empty;
                         WindowState=FormWindowState.Normal;
-                        ClientSize=new Size(Math.Min(screen.Width,status.Width+stop.Width+mouse.Width+56),bar.Height+2);
-                        Location=new Point(Math.Max(0,(screen.Width-Width)/2),0);
+                        ClientSize=new Size(Math.Min(screen.Width-(Width-ClientSize.Width),stop.Width*7),bar.Height+2);
+                        FitBar();Location=new Point(Math.Max(0,(screen.Width-Width)/2),0);
                     }
                 }else if(msg.StartsWith("d:")&&c.Tcp&&active){Forward(c,msg);}
                 else if(msg=="direct2"||msg.StartsWith("sdp:"))Transmit(c,msg);

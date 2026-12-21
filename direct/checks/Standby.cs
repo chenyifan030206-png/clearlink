@@ -39,6 +39,7 @@ sealed partial class Window {
         keep.Checked=true;start.PerformClick();
         for(int i=0;i<3;i++){
             await Until(()=>current!=null&&current.Listener!=null&&current.Socket==null);
+            if(setupDeadline.HasValue)throw new Exception("Standby has a deadline");
             var host=current;
             using(var client=new Session(false)){
                 client.Certificate=Session.Identity();
@@ -59,10 +60,12 @@ sealed partial class Window {
                     client.Send("direct2");
                     if(!client.Read().StartsWith("d:data:image/jpeg;base64,"))throw new IOException();
                 });
+                if(setupDeadline.HasValue)throw new Exception("Active sharing has a deadline");
                 if(!active||allowed!=(i==1&&Screen.AllScreens.Length==1)||!TopMost)throw new Exception("Unexpected authorization");
                 Console.WriteLine("received encrypted synthetic frame "+i);
                 if(i==0&&Screen.AllScreens.Length==1){full=true;Grant(true);}
                 if(i==1)Grant(false);
+                if(i==2)Console.WriteLine("PASS no deadline on active sharing or trusted standby");
                 if(i==2){stop.PerformClick();if(current!=null||web!=null||keep.Checked)throw new Exception();}
             }
         }

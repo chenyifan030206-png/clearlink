@@ -9,8 +9,8 @@ android {
         applicationId 'cn.clearlink.direct'
         minSdk 29
         targetSdk 36
-        versionCode 15
-        versionName '1.5-direct'
+        versionCode 16
+        versionName '1.6-direct'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     sourceSets { main.assets.srcDirs = ['../shared'] }

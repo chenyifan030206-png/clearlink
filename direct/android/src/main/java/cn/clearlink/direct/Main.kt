@@ -54,7 +54,7 @@ class Main : Activity() {
         }
         setContentView(root)
         home=ScrollView(this)
-        val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(36),dp(24),dp(24)) }
+        val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(22),dp(16),dp(24)) }
         home.addView(list)
         root.addView(home)
         fun add(v:View,space:Int){
@@ -84,7 +84,7 @@ class Main : Activity() {
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             background=rounded(Color.WHITE,Color.rgb(223,232,238))
-            setPadding(dp(19),dp(20),dp(19),dp(20));add(this,24)
+            setPadding(dp(14),dp(12),dp(14),dp(18));add(this,16)
         }
         fun row(v:View,top:Int){
             panel.addView(v,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(top)})
@@ -96,7 +96,19 @@ class Main : Activity() {
         val local=RadioButton(this).apply{id=View.generateViewId();text="局域网";setTextColor(ink)}
         val remote=RadioButton(this).apply{id=View.generateViewId();text="手动";setTextColor(ink)}
         tail=RadioButton(this).apply{id=View.generateViewId();text="异地";setTextColor(teal)}
-        for(item in listOf(local,tail,remote))modes.addView(item,RadioGroup.LayoutParams(0,dp(48),1f))
+        for(item in listOf(local,tail,remote)){
+            item.minHeight=dp(48);item.textSize=14f
+            modes.addView(item,RadioGroup.LayoutParams(0,-2,if(item===local)1.22f else 1f))
+        }
+        modes.addOnLayoutChangeListener{_,l,_,r,_,_,_,_,_->
+            val vertical=(r-l)<dp(262)*resources.configuration.fontScale.coerceAtLeast(1f)
+            val orientation=if(vertical)RadioGroup.VERTICAL else RadioGroup.HORIZONTAL
+            if(modes.orientation!=orientation){
+                modes.orientation=orientation
+                for(item in listOf(local,tail,remote))
+                    item.layoutParams=if(vertical)RadioGroup.LayoutParams(-1,-2) else RadioGroup.LayoutParams(0,-2,if(item===local)1.22f else 1f)
+            }
+        }
         wan=remote
         modes.check(if(memory.getBoolean("tail",false))tail.id else if(memory.getBoolean("wan",false))remote.id else local.id)
         row(modes,0)
@@ -166,7 +178,10 @@ class Main : Activity() {
                 val mode=memory.getBoolean("mode-"+ip,false)
                 val vpn=memory.getBoolean("tail-"+ip,false)
                 val device=Button(this).apply{
-                    text="连接  "+ip+"  ·  "+if(vpn)"Tailscale" else if(mode)"手动" else "局域网";setTextColor(ink)
+                    minHeight=dp(64);isAllCaps=false;textSize=15f
+                    gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(dp(14),dp(10),dp(10),dp(10))
+                    text=ip+"\n连接  ·  "+if(vpn)"Tailscale" else if(mode)"手动" else "局域网";setTextColor(ink)
                     background=rounded(Color.WHITE,Color.LTGRAY)
                     setOnClickListener{
                         if(session==null){
@@ -175,9 +190,9 @@ class Main : Activity() {
                         }
                     }
                 }
-                line.addView(device,LinearLayout.LayoutParams(0,dp(48),1f))
+                line.addView(device,LinearLayout.LayoutParams(0,-2,1f))
                 line.addView(Button(this).apply{
-                    text="忘记";setTextColor(teal);background=null
+                    minWidth=dp(64);minHeight=dp(48);text="忘记";setTextColor(teal);background=null
                     setOnClickListener{
                         if(session!=null)return@setOnClickListener
                         android.app.AlertDialog.Builder(this@Main).setTitle("忘记 "+ip+"？")

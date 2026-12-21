@@ -17,6 +17,23 @@ video{position:absolute;width:100%;height:100%;object-fit:contain;touch-action:n
 #cursor{position:absolute;pointer-events:none;z-index:2;filter:drop-shadow(1px 1px 2px black);width:18px;height:23px;background:#38ffce;clip-path:polygon(0 0,100% 65%,52% 68%,28% 100%)}
 footer{font-size:12px;padding:5px 10px}#privacy{color:#8ff3d2}button,select{touch-action:manipulation}
 @media(max-height:500px){#tools,#buttons{padding:3px}#tools button,#buttons button{padding:5px}#metrics{display:none}}
+header,footer,#editor,#tools,#buttons{flex-shrink:0}
+#tools,#buttons{overflow-x:auto}
+#tools button,#buttons button{flex:1 0 auto;min-height:40px}
+#submit,footer button,header button{white-space:nowrap}
+@media(max-width:420px){
+ header,footer{gap:6px;padding:6px 8px}
+ footer button,footer select{padding:8px}
+ #tools,#buttons,#editor{padding:5px;gap:4px}
+ #buttons button{font-size:14px;padding:7px 4px}
+ #metrics{overflow-wrap:anywhere}
+}
+@media(max-height:440px){
+ footer{flex-wrap:nowrap;overflow-x:auto}
+ footer>*{flex-shrink:0}
+ #tools button,#buttons button{min-height:34px}
+}
+@media(max-height:320px){body:has(#editor:not([hidden])) :is(footer,#buttons,#tools){display:none}}
 </style>
 <header><b>清联 · 直连</b><span id="state">等待授权</span><button id="end">断开</button></header>
 <main id="stage"><video muted playsinline autoplay></video><div id="message">等待本机确认</div><i id="cursor" hidden></i></main>
