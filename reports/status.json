@@ -1,0 +1,18 @@
+{
+  "gates": {
+    "G0": "PARTIAL",
+    "G1": "PARTIAL",
+    "G2": "PARTIAL",
+    "G3": "PARTIAL",
+    "G4": "PARTIAL",
+    "G5": "PARTIAL"
+  },
+  "G6": "NOT_RUN",
+  "real_device_directions_passed": 0,
+  "production_control_enabled": false,
+  "release": "BLOCKED",
+  "assisted": "BLOCKED",
+  "assisted_reason": "BLOCKED_OPTIONAL",
+  "ci": "PASS",
+  "limitations": "BLOCKERS.md"
+}

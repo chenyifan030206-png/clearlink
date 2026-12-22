@@ -1,0 +1,8 @@
+g++ (Debian 14.2.0-19) 14.2.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers
+PASS 131072 scope/request/local/platform cases + replay, revoke, TURN policy and rate traces
+PASS untrusted client rejected by TLS
+PASS deny zero video bytes
+PASS revoke zero video bytes
+PASS TLSv1.3 640x360 H.264 30 decoded frames, bytes 243779 sha256 1e8815e77ac357075351048a0af14f2069747d916cab60e8a9aa37df11549664
